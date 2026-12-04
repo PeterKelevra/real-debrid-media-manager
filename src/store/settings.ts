@@ -32,6 +32,8 @@ interface SettingsState {
   /** Integración con DMM Cast (envía el token de RD a debridmediamanager.com). */
   castEnabled: boolean
   castHistory: CastRecord[]
+  /** URL del proxy CORS de Real-Debrid (vacío = el de la build, o directo en localhost). */
+  rdProxyUrl: string
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -54,6 +56,7 @@ export const useSettings = create<SettingsState>()(
       recentSearches: [],
       castEnabled: false,
       castHistory: [],
+      rdProxyUrl: '',
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),

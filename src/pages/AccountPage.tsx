@@ -8,6 +8,7 @@ import { toast } from '../store/toast'
 import { formatBytes, formatDate, cn } from '../lib/utils'
 import { Button, ErrorBox, Sheet, Spinner, TopBar } from '../components/ui'
 import { CastSection } from '../components/CastSection'
+import { ProxySetting } from '../components/ProxySetting'
 
 const PLAYERS: { id: Player; label: string }[] = [
   { id: 'browser', label: 'Navegador' },
@@ -167,6 +168,10 @@ export default function AccountPage() {
               Guardar
             </Button>
           </div>
+        </Group>
+
+        <Group title="Conexión con Real-Debrid">
+          <ProxySetting />
         </Group>
 
         <Button variant="danger" className="w-full" onClick={() => setConfirmLogout(true)}>

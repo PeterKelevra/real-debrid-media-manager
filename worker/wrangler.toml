@@ -1,0 +1,7 @@
+name = "rd-proxy"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+# Orígenes (webs) que pueden usar el proxy, separados por comas. localhost siempre está permitido.
+ALLOWED_ORIGINS = "https://peterkelevra.github.io"

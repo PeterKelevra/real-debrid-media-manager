@@ -1,6 +1,21 @@
-import { getToken } from '../store/settings'
+import { getToken, useSettings } from '../store/settings'
 
-const BASE = 'https://api.real-debrid.com/rest/1.0'
+const DIRECT = 'https://api.real-debrid.com'
+/** Proxy definido al compilar (GitHub Actions → variable RD_PROXY_URL). */
+export const BUILD_PROXY = (import.meta.env.VITE_RD_PROXY_URL as string | undefined)?.trim() ?? ''
+
+const isLocalhost = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+
+/**
+ * Real-Debrid solo permite CORS desde localhost. Fuera de ahí hay que pasar por
+ * el proxy (worker/). Devuelve la base sin barra final, p. ej. https://rd-proxy.x.workers.dev
+ */
+export function rdOrigin(): string {
+  const custom = useSettings.getState().rdProxyUrl.trim() || BUILD_PROXY
+  return (custom || DIRECT).replace(/\/+$/, '')
+}
+
+const base = () => `${rdOrigin()}/rest/1.0`
 
 // ---------- Tipos ----------
 
@@ -139,9 +154,15 @@ async function request<T>(
 
   let res: Response
   try {
-    res = await fetch(`${BASE}${path}`, { method, headers, body: payload })
+    res = await fetch(`${base()}${path}`, { method, headers, body: payload })
   } catch {
-    throw new RdError('No se pudo conectar con Real-Debrid', 0)
+    const direct = rdOrigin() === DIRECT
+    throw new RdError(
+      direct && !isLocalhost()
+        ? 'Real-Debrid no permite conexiones directas desde esta web. Configura el proxy en "Conexión avanzada" (o en Cuenta).'
+        : 'No se pudo conectar con Real-Debrid',
+      0,
+    )
   }
 
   if (res.status === 204) return { data: undefined as T, headers: res.headers }

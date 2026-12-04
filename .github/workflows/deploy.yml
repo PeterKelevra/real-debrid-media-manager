@@ -25,6 +25,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+        env:
+          # URL del Cloudflare Worker (Settings → Secrets and variables → Actions → Variables)
+          VITE_RD_PROXY_URL: ${{ vars.RD_PROXY_URL }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

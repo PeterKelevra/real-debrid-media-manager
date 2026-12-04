@@ -6,6 +6,7 @@ import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
 import { qk } from '../hooks/rd'
 import { Button } from '../components/ui'
+import { ProxySetting } from '../components/ProxySetting'
 
 export default function LoginPage() {
   const setToken = useSettings((s) => s.setToken)
@@ -14,6 +15,7 @@ export default function LoginPage() {
   const [show, setShow] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const showProxy = !!error && /proxy/i.test(error)
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -79,8 +81,14 @@ export default function LoginPage() {
         Obtener mi token en real-debrid.com/apitoken <ExternalLink className="size-4" />
       </a>
       <p className="mt-3 text-xs text-zinc-500">
-        El token se guarda solo en este dispositivo y únicamente se envía a la API de Real-Debrid.
+        El token se guarda solo en este dispositivo y únicamente se envía a Real-Debrid (a través de tu proxy).
       </p>
+      <details className="mt-6 rounded-2xl bg-zinc-900 p-4 text-sm" open={showProxy}>
+        <summary className="cursor-pointer text-zinc-400">Conexión avanzada</summary>
+        <div className="mt-3">
+          <ProxySetting />
+        </div>
+      </details>
     </main>
   )
 }
