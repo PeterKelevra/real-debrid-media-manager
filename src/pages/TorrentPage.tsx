@@ -38,6 +38,7 @@ import {
   shareOrCopy,
   cn,
   linkMap,
+  rdDate,
 } from '../lib/utils'
 import {
   Button,
@@ -140,7 +141,7 @@ export default function TorrentPage() {
           <StatusBadge status={info.status} />
           <span>{formatBytes(info.bytes)}</span>
           <span>·</span>
-          <span>{formatDate(info.added)}</span>
+          <span>{formatDate(rdDate(info.added))}</span>
           {info.seeders ? <span>· {info.seeders} seeds</span> : null}
           {castRecord ? <CastBadge /> : null}
         </div>

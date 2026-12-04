@@ -5,7 +5,7 @@ import { rd, type RdDownload } from '../api/realdebrid'
 import { useClearDownloads, useDeleteDownload, useDownloads } from '../hooks/rd'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
-import { copyText, formatBytes, playerUrl, shareOrCopy, timeAgo, cn } from '../lib/utils'
+import { rdDate, copyText, formatBytes, playerUrl, shareOrCopy, timeAgo, cn } from '../lib/utils'
 import { Button, CenterSpinner, EmptyState, ErrorBox, Sheet, SheetAction, Spinner, TopBar } from '../components/ui'
 
 export default function DownloadsPage() {
@@ -80,7 +80,7 @@ export default function DownloadsPage() {
                 <div className="min-w-0 flex-1">
                   <p className="line-clamp-2 text-[15px] leading-snug break-all">{d.filename}</p>
                   <p className="mt-1 text-xs text-zinc-500">
-                    {formatBytes(d.filesize)} · {d.host} · {timeAgo(d.generated)}
+                    {formatBytes(d.filesize)} · {d.host} · {timeAgo(rdDate(d.generated))}
                   </p>
                 </div>
               </button>

@@ -15,7 +15,7 @@ import {
 import type { RdTorrent } from '../api/realdebrid'
 import { useAddMagnet, useDeleteTorrents, useTorrents } from '../hooks/rd'
 import { useSettings, type LibraryFilter, type LibrarySort } from '../store/settings'
-import { formatBytes, formatSpeed, isActiveStatus, statusTone, timeAgo, cn } from '../lib/utils'
+import { rdDate, formatBytes, formatSpeed, isActiveStatus, statusTone, timeAgo, cn } from '../lib/utils'
 import {
   Button,
   CastBadge,
@@ -296,7 +296,7 @@ function TorrentRow({
           {casted ? <CastBadge /> : null}
           <span>{formatBytes(t.bytes)}</span>
           <span>·</span>
-          <span>{timeAgo(t.added)}</span>
+          <span>{timeAgo(rdDate(t.added))}</span>
           {active && t.speed ? <span className="text-sky-400">{formatSpeed(t.speed)}</span> : null}
         </div>
         {active ? (

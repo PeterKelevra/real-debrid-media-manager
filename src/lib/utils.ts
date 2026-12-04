@@ -29,7 +29,7 @@ export function timeAgo(date: string | number | Date): string {
   return ''
 }
 
-export function formatDate(date: string) {
+export function formatDate(date: string | Date) {
   return new Date(date).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
@@ -154,4 +154,25 @@ export function pickPlayableFile(info: RdTorrentInfo, opts: { fileId?: number; f
     [...candidates].filter((f) => isVideo(f.path)).sort((a, b) => b.bytes - a.bytes)[0] ||
     [...candidates].sort((a, b) => b.bytes - a.bytes)[0]
   return file ? { file, link: links.get(file.id)! } : null
+}
+
+const parisOffsetFmt = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', timeZoneName: 'longOffset' })
+
+/** Desfase de París respecto a UTC (en minutos) en un instante dado. */
+function parisOffset(ms: number): number {
+  const name = parisOffsetFmt.formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName')?.value ?? ''
+  const m = name.match(/GMT([+-])(\d{2}):?(\d{2})?/)
+  return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3] ?? 0)) : 0
+}
+
+/**
+ * Las fechas de la API de Real-Debrid llevan "Z" pero en realidad son hora de París.
+ * Las convierte al instante correcto (teniendo en cuenta el horario de verano).
+ */
+export function rdDate(value: string): Date {
+  const naive = Date.parse(value.replace(/(Z|[+-]\d{2}:?\d{2})$/, '') + 'Z')
+  if (Number.isNaN(naive)) return new Date(value)
+  let ms = naive - parisOffset(naive) * 60_000
+  ms = naive - parisOffset(ms) * 60_000 // segunda pasada por si cruza un cambio de hora
+  return new Date(ms)
 }
