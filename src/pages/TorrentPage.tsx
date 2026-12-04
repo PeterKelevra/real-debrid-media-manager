@@ -1,0 +1,462 @@
+import { useMemo, useState } from 'react'
+import { useNavigate, useParams } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
+import {
+  MoreVertical,
+  Play,
+  Download,
+  Copy,
+  Share2,
+  Trash2,
+  RotateCcw,
+  Magnet,
+  FileVideo,
+  File as FileIcon,
+  ListChecks,
+  CheckSquare,
+  Square,
+  Tv,
+  Cast,
+} from 'lucide-react'
+import { rd, magnetFromHash, type RdTorrentFile } from '../api/realdebrid'
+import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
+import { useSettings } from '../store/settings'
+import { useCastTorrent } from '../hooks/cast'
+import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
+import { CastBadge } from '../components/ui'
+import { toast } from '../store/toast'
+import {
+  copyText,
+  fileName,
+  formatBytes,
+  formatDate,
+  formatSpeed,
+  isActiveStatus,
+  isVideo,
+  pickFiles,
+  playerUrl,
+  shareOrCopy,
+  cn,
+  linkMap,
+} from '../lib/utils'
+import {
+  Button,
+  CenterSpinner,
+  ErrorBox,
+  ProgressBar,
+  Sheet,
+  SheetAction,
+  Spinner,
+  StatusBadge,
+  TopBar,
+} from '../components/ui'
+
+export default function TorrentPage() {
+  const { id = '' } = useParams()
+  const navigate = useNavigate()
+  const { data: info, isPending, error, refetch } = useTorrentInfo(id)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [editing, setEditing] = useState<Set<number> | null>(null)
+  const [fileSheet, setFileSheet] = useState<{ file: RdTorrentFile; link: string } | null>(null)
+  const del = useDeleteTorrents()
+  const reinsert = useReinsert()
+  const fileSelection = useSettings((s) => s.fileSelection)
+  const castEnabled = useSettings((s) => s.castEnabled)
+  const castRecord = useSettings((s) => (info ? s.castHistory.find((c) => c.hash === info.hash.toLowerCase()) : undefined))
+  const cast = useCastTorrent()
+  const [pickImdb, setPickImdb] = useState(false)
+
+  const links = useMemo(() => (info ? linkMap(info) : new Map<number, string>()), [info])
+  const files = useMemo(
+    () =>
+      [...(info?.files ?? [])].sort((a, b) => b.selected - a.selected || a.path.localeCompare(b.path)),
+    [info],
+  )
+
+  if (isPending || error || !info)
+    return (
+      <>
+        <TopBar back title="Torrent" />
+        {isPending ? <CenterSpinner /> : <ErrorBox error={error} onRetry={() => refetch()} />}
+      </>
+    )
+
+  const waiting = info.status === 'waiting_files_selection'
+  const isEditing = editing !== null || waiting
+  const defaultPick = () => {
+    const picked = pickFiles(info.files, fileSelection)
+    return new Set(picked === 'all' ? info.files.map((f) => f.id) : picked)
+  }
+  const editSet = editing ?? (waiting ? defaultPick() : new Set<number>())
+  const magnet = magnetFromHash(info.hash, info.filename)
+
+  function toggleFile(fid: number) {
+    const next = new Set(editSet)
+    if (next.has(fid)) next.delete(fid)
+    else next.add(fid)
+    setEditing(next)
+  }
+
+  function doCast(imdbId?: string, title?: string) {
+    cast.mutate(
+      { id: info!.id, imdbId, title },
+      { onSuccess: (out) => setPickImdb(out.kind === 'need_imdb') },
+    )
+  }
+
+  function applySelection() {
+    if (editSet.size === 0) return toast.error('Selecciona al menos un archivo')
+    reinsert.mutate(
+      { info: info!, fileIds: [...editSet] },
+      {
+        onSuccess: (next) => {
+          setEditing(null)
+          if (next.id !== info!.id) navigate(`/torrent/${next.id}`, { replace: true })
+        },
+      },
+    )
+  }
+
+  return (
+    <>
+      <TopBar
+        back
+        title="Torrent"
+        right={
+          <button
+            onClick={() => setMenuOpen(true)}
+            className="flex size-11 items-center justify-center rounded-full active:bg-zinc-800"
+            aria-label="Acciones"
+          >
+            <MoreVertical className="size-5" />
+          </button>
+        }
+      />
+
+      <section className="px-4 pt-4 pb-2">
+        <h2 className="text-lg leading-snug font-semibold break-all">{info.filename}</h2>
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
+          <StatusBadge status={info.status} />
+          <span>{formatBytes(info.bytes)}</span>
+          <span>·</span>
+          <span>{formatDate(info.added)}</span>
+          {info.seeders ? <span>· {info.seeders} seeds</span> : null}
+          {castRecord ? <CastBadge /> : null}
+        </div>
+        {isActiveStatus(info.status) ? (
+          <div className="mt-3 space-y-1">
+            <ProgressBar value={info.progress} />
+            <div className="flex justify-between text-xs text-zinc-500">
+              <span>{Math.round(info.progress)}%</span>
+              <span>{formatSpeed(info.speed)}</span>
+            </div>
+          </div>
+        ) : null}
+        {castEnabled && info.status === 'downloaded' ? (
+          <div className="mt-4 flex gap-2">
+            <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast()}>
+              <Cast className="size-4" /> {castRecord ? 'Reenviar a DMM Cast' : 'Enviar a DMM Cast'}
+            </Button>
+            {castRecord ? (
+              <a
+                href={castRecord.stremioUrl}
+                className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
+              >
+                Abrir en Stremio
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+        <h3 className="text-sm font-medium text-zinc-400">
+          Archivos ({info.files.filter((f) => f.selected).length}/{info.files.length})
+        </h3>
+        {!waiting && info.files.length > 1 ? (
+          <button
+            onClick={() => setEditing(isEditing ? null : new Set(info.files.filter((f) => f.selected).map((f) => f.id)))}
+            className="flex items-center gap-1.5 py-1 text-sm text-emerald-400"
+          >
+            <ListChecks className="size-4" /> {isEditing ? 'Cancelar' : 'Cambiar selección'}
+          </button>
+        ) : null}
+      </div>
+
+      {waiting ? (
+        <p className="mx-4 mb-2 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-300">
+          Este torrent espera a que elijas qué archivos descargar.
+        </p>
+      ) : null}
+
+      <ul className="divide-y divide-white/5">
+        {files.map((f) => {
+          const link = links.get(f.id)
+          const checked = editSet.has(f.id)
+          const Icon = isVideo(f.path) ? FileVideo : FileIcon
+          return (
+            <li key={f.id}>
+              <button
+                disabled={!isEditing && !link}
+                onClick={() => (isEditing ? toggleFile(f.id) : link && setFileSheet({ file: f, link }))}
+                className={cn(
+                  'flex w-full items-center gap-3 px-4 py-3 text-left active:bg-zinc-900',
+                  !f.selected && !isEditing && 'opacity-40',
+                )}
+              >
+                {isEditing ? (
+                  checked ? (
+                    <CheckSquare className="size-5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <Square className="size-5 shrink-0 text-zinc-600" />
+                  )
+                ) : (
+                  <Icon className={cn('size-5 shrink-0', link ? 'text-emerald-400' : 'text-zinc-500')} />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm break-all text-zinc-100">{fileName(f.path)}</p>
+                  <p className="mt-0.5 text-xs text-zinc-500">
+                    {formatBytes(f.bytes)}
+                    {f.path.split('/').length > 2 ? ` · ${f.path.split('/').slice(1, -1).join('/')}` : ''}
+                  </p>
+                </div>
+                {!isEditing && link ? <Play className="size-5 shrink-0 text-zinc-400" /> : null}
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+
+      {isEditing ? (
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-3xl gap-2 border-t border-white/5 bg-zinc-900/95 p-3 backdrop-blur">
+          <Button
+            className="flex-1"
+            onClick={() =>
+              setEditing(editSet.size === info.files.length ? new Set() : new Set(info.files.map((f) => f.id)))
+            }
+          >
+            {editSet.size === info.files.length ? 'Ninguno' : 'Todos'}
+          </Button>
+          <Button variant="primary" className="flex-1" loading={reinsert.isPending} onClick={applySelection}>
+            {waiting ? 'Descargar' : 'Aplicar'} ({editSet.size})
+          </Button>
+        </div>
+      ) : null}
+
+      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Acciones">
+        <SheetAction
+          icon={<Copy className="size-5" />}
+          onClick={async () => {
+            if (await copyText(magnet)) toast.success('Magnet copiado')
+            setMenuOpen(false)
+          }}
+        >
+          Copiar magnet
+        </SheetAction>
+        <SheetAction
+          icon={<Share2 className="size-5" />}
+          onClick={async () => {
+            const r = await shareOrCopy({ title: info.filename, text: magnet })
+            if (r === 'copied') toast.success('Magnet copiado')
+            setMenuOpen(false)
+          }}
+        >
+          Compartir magnet
+        </SheetAction>
+        <SheetAction
+          icon={<RotateCcw className="size-5" />}
+          hint="Vuelve a añadirlo con los mismos archivos y borra este"
+          loading={reinsert.isPending}
+          onClick={() =>
+            reinsert.mutate(
+              { info },
+              {
+                onSuccess: (next) => {
+                  setMenuOpen(false)
+                  navigate(`/torrent/${next.id}`, { replace: true })
+                },
+              },
+            )
+          }
+        >
+          Reinsertar
+        </SheetAction>
+        <SheetAction
+          icon={<Magnet className="size-5" />}
+          onClick={() => {
+            copyText(info.hash).then(() => toast.success('Hash copiado'))
+            setMenuOpen(false)
+          }}
+        >
+          Copiar hash
+        </SheetAction>
+        <SheetAction
+          danger
+          icon={<Trash2 className="size-5" />}
+          onClick={() => {
+            setMenuOpen(false)
+            setConfirmDelete(true)
+          }}
+        >
+          Borrar torrent
+        </SheetAction>
+      </Sheet>
+
+      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="¿Borrar este torrent?">
+        <p className="text-sm break-all text-zinc-400">{info.filename}</p>
+        <div className="mt-5 flex gap-2">
+          <Button className="flex-1" onClick={() => setConfirmDelete(false)}>
+            Cancelar
+          </Button>
+          <Button
+            variant="danger"
+            className="flex-1"
+            loading={del.isPending}
+            onClick={() => del.mutate([info.id], { onSuccess: () => navigate('/', { replace: true }) })}
+          >
+            Borrar
+          </Button>
+        </div>
+      </Sheet>
+
+      <FileSheet target={fileSheet} onClose={() => setFileSheet(null)} torrentId={info.id} />
+
+      <ImdbPicker
+        open={pickImdb}
+        initialQuery={guessTitle(info.filename)}
+        onClose={() => setPickImdb(false)}
+        loading={cast.isPending}
+        onPick={(imdbId) => doCast(imdbId)}
+      />
+    </>
+  )
+}
+
+/** Hoja de acciones de un archivo: desrestringe el enlace al abrirse para poder usar <a href> (iOS bloquea window.open tras async). */
+export function FileSheet({
+  target,
+  onClose,
+  torrentId,
+}: {
+  target: { file?: RdTorrentFile; link: string; title?: string } | null
+  onClose: () => void
+  torrentId?: string
+}) {
+  const navigate = useNavigate()
+  const player = useSettings((s) => s.player)
+  const link = target?.link ?? ''
+  const unrestrict = useQuery({
+    queryKey: ['unrestrict', link],
+    queryFn: () => rd.unrestrict(link),
+    enabled: !!target,
+    staleTime: 60 * 60_000,
+  })
+  const u = unrestrict.data
+  const transcode = useQuery({
+    queryKey: ['transcode', u?.id],
+    queryFn: () => rd.transcode(u!.id),
+    enabled: !!u?.streamable,
+    staleTime: 60 * 60_000,
+    retry: false,
+  })
+  const hls = transcode.data?.apple?.full
+  const title = target?.title ?? (target?.file ? fileName(target.file.path) : u?.filename)
+
+  return (
+    <Sheet open={!!target} onClose={onClose} title={<span className="line-clamp-2 break-all">{title}</span>}>
+      {unrestrict.isPending ? (
+        <div className="flex items-center gap-3 py-6 text-sm text-zinc-400">
+          <Spinner /> Generando enlace…
+        </div>
+      ) : unrestrict.error ? (
+        <ErrorBox error={unrestrict.error} onRetry={() => unrestrict.refetch()} />
+      ) : u ? (
+        <div className="pb-2">
+          <p className="mb-2 text-xs text-zinc-500">
+            {formatBytes(u.filesize)} · {u.mimeType}
+          </p>
+          {torrentId && target?.file ? (
+            <SheetAction
+              icon={<Tv className="size-5" />}
+              hint="Reproductor integrado (con versión transcodificada)"
+              onClick={() => navigate(`/play?id=${torrentId}&file=${target.file!.id}`)}
+            >
+              Ver aquí
+            </SheetAction>
+          ) : null}
+          <ActionLink
+            href={playerUrl(player, u.download)}
+            icon={<Play className="size-5" />}
+            hint={player === 'browser' ? 'Abrir el archivo en el navegador' : `Abrir en ${player.toUpperCase()}`}
+          >
+            Reproducir
+          </ActionLink>
+          {u.streamable ? (
+            <ActionLink
+              href={hls}
+              icon={transcode.isPending ? <Spinner /> : <Tv className="size-5" />}
+              hint="Transcodificado por Real-Debrid (HLS)"
+            >
+              Streaming RD (enlace)
+            </ActionLink>
+          ) : null}
+          <ActionLink href={u.download} download icon={<Download className="size-5" />}>
+            Descargar
+          </ActionLink>
+          <SheetAction
+            icon={<Copy className="size-5" />}
+            onClick={async () => {
+              if (await copyText(u.download)) toast.success('Enlace copiado')
+            }}
+          >
+            Copiar enlace
+          </SheetAction>
+          <SheetAction
+            icon={<Share2 className="size-5" />}
+            onClick={async () => {
+              const r = await shareOrCopy({ title: u.filename, url: u.download })
+              if (r === 'copied') toast.success('Enlace copiado')
+            }}
+          >
+            Compartir enlace
+          </SheetAction>
+        </div>
+      ) : null}
+    </Sheet>
+  )
+}
+
+function ActionLink({
+  href,
+  icon,
+  children,
+  hint,
+  download,
+}: {
+  href?: string
+  icon: React.ReactNode
+  children: React.ReactNode
+  hint?: string
+  download?: boolean
+}) {
+  return (
+    <a
+      href={href}
+      target={href?.startsWith('http') ? '_blank' : undefined}
+      rel="noreferrer"
+      download={download || undefined}
+      aria-disabled={!href}
+      className={cn(
+        'flex w-full items-center gap-4 rounded-xl px-2 py-3 text-zinc-100 active:bg-zinc-800',
+        !href && 'pointer-events-none opacity-40',
+      )}
+    >
+      <span className="flex size-6 items-center justify-center">{icon}</span>
+      <span className="flex-1">
+        <span className="block">{children}</span>
+        {hint ? <span className="block text-xs text-zinc-500">{hint}</span> : null}
+      </span>
+    </a>
+  )
+}

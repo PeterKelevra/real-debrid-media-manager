@@ -1,0 +1,38 @@
+import { HashRouter, Navigate, Route, Routes } from 'react-router'
+import { useSettings } from './store/settings'
+import { Toaster } from './components/ui'
+import Layout from './components/Layout'
+import LoginPage from './pages/LoginPage'
+import LibraryPage from './pages/LibraryPage'
+import TorrentPage from './pages/TorrentPage'
+import SearchPage from './pages/SearchPage'
+import TitlePage from './pages/TitlePage'
+import DownloadsPage from './pages/DownloadsPage'
+import AccountPage from './pages/AccountPage'
+import PlayPage from './pages/PlayPage'
+
+export default function App() {
+  const token = useSettings((s) => s.token)
+
+  return (
+    <HashRouter>
+      {token ? (
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<LibraryPage />} />
+            <Route path="torrent/:id" element={<TorrentPage />} />
+            <Route path="search" element={<SearchPage />} />
+            <Route path="title/:type/:id" element={<TitlePage />} />
+            <Route path="downloads" element={<DownloadsPage />} />
+            <Route path="account" element={<AccountPage />} />
+            <Route path="play" element={<PlayPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
+        </Routes>
+      ) : (
+        <LoginPage />
+      )}
+      <Toaster />
+    </HashRouter>
+  )
+}

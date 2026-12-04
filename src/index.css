@@ -1,0 +1,43 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+  --animate-sheet: sheet 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+  --animate-fade: fade 0.2s ease-out;
+  --animate-toast: toast 0.25s cubic-bezier(0.2, 0.9, 0.3, 1);
+
+  @keyframes sheet {
+    from { transform: translateY(100%); }
+    to { transform: translateY(0); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes toast {
+    from { opacity: 0; transform: translateY(-12px) scale(0.97); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-zinc-950 text-zinc-100 antialiased;
+    overscroll-behavior-y: none;
+  }
+  input, textarea, select {
+    /* evita el zoom automático de iOS en inputs */
+    font-size: 16px;
+  }
+  button { cursor: pointer; }
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}

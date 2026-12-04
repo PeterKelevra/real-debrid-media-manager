@@ -1,0 +1,52 @@
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { QueryCache, QueryClient, MutationCache } from '@tanstack/react-query'
+import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
+import { RdError } from './api/realdebrid'
+import { useSettings } from './store/settings'
+import { toast } from './store/toast'
+import App from './App'
+import './index.css'
+
+function handleAuthError(error: unknown) {
+  if (error instanceof RdError && error.status === 401 && useSettings.getState().token) {
+    toast.error('Tu token de Real-Debrid no es válido. Vuelve a introducirlo.')
+    useSettings.getState().logout()
+    queryClient.clear()
+  }
+}
+
+const queryClient = new QueryClient({
+  queryCache: new QueryCache({ onError: handleAuthError }),
+  mutationCache: new MutationCache({ onError: handleAuthError }),
+  defaultOptions: {
+    queries: {
+      gcTime: 24 * 60 * 60_000,
+      retry: (count, error) => !(error instanceof RdError && error.status >= 400 && error.status < 500) && count < 2,
+      refetchOnWindowFocus: true,
+    },
+  },
+})
+
+const persister = createSyncStoragePersister({ storage: window.localStorage, key: 'rdmm-cache' })
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={{
+        persister,
+        maxAge: 24 * 60 * 60_000,
+        dehydrateOptions: {
+          // Persistimos biblioteca, cuenta y metadatos para que la app abra al instante
+          shouldDehydrateQuery: (q) =>
+            q.state.status === 'success' &&
+            (q.queryKey[0] === 'rd' || (q.queryKey[0] === 'catalog' && q.queryKey[1] !== 'search')),
+        },
+      }}
+    >
+      <App />
+    </PersistQueryClientProvider>
+  </StrictMode>,
+)

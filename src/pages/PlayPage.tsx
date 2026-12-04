@@ -1,0 +1,261 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Copy, Download, ExternalLink, Library, Tv, Zap } from 'lucide-react'
+import { rd, magnetFromHash, type RdTorrent } from '../api/realdebrid'
+import { addAndSelect, qk, useTorrentInfo } from '../hooks/rd'
+import { useSettings, type Player } from '../store/settings'
+import { toast } from '../store/toast'
+import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
+import { Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
+
+const EXTERNAL: { id: Player; label: string }[] = [
+  { id: 'vlc', label: 'VLC' },
+  { id: 'infuse', label: 'Infuse' },
+  { id: 'outplayer', label: 'Outplayer' },
+  { id: 'nplayer', label: 'nPlayer' },
+  { id: 'mx', label: 'MX Player' },
+]
+
+/**
+ * Reproducción en un toque.
+ *  /play?hash=…&name=…&f=archivo.mkv   desde un resultado de búsqueda
+ *  /play?id=TORRENTID&file=3            desde la biblioteca
+ */
+export default function PlayPage() {
+  const [params] = useSearchParams()
+  const hash = params.get('hash')?.toLowerCase() ?? ''
+  const name = params.get('name') ?? undefined
+  const filename = params.get('f') ?? undefined
+  const fileId = Number(params.get('file')) || undefined
+  const qc = useQueryClient()
+
+  // 1. Asegurar que el torrent está en RD (lo añade si hace falta)
+  const ensure = useQuery({
+    queryKey: ['play', 'ensure', params.get('id') ?? hash, filename ?? ''],
+    queryFn: async () => {
+      const id = params.get('id')
+      if (id) return id
+      const lib = qc.getQueryData<RdTorrent[]>(qk.torrents) ?? (await rd.torrents())
+      const existing = lib.find((t) => t.hash.toLowerCase() === hash && t.status !== 'magnet_error')
+      if (existing) return existing.id
+      const info = await addAndSelect(magnetFromHash(hash, name), { onlyFilename: filename })
+      qc.setQueryData(qk.torrent(info.id), info)
+      qc.invalidateQueries({ queryKey: qk.torrents })
+      return info.id
+    },
+    staleTime: Infinity,
+    gcTime: 5 * 60_000,
+    retry: false,
+  })
+
+  // 2. Seguir su estado hasta que esté descargado
+  const torrent = useTorrentInfo(ensure.data ?? '')
+  const info = ensure.data ? torrent.data : undefined
+  const ready = info?.status === 'downloaded'
+  const target = ready ? pickPlayableFile(info, { fileId, filename }) : null
+
+  // 3. Desrestringir el enlace del archivo
+  const unrestrict = useQuery({
+    queryKey: ['unrestrict', target?.link ?? ''],
+    queryFn: () => rd.unrestrict(target!.link),
+    enabled: !!target,
+    staleTime: 60 * 60_000,
+  })
+  const u = unrestrict.data
+
+  // 4. Versión transcodificada (HLS) para reproducir en el navegador
+  const transcode = useQuery({
+    queryKey: ['transcode', u?.id],
+    queryFn: () => rd.transcode(u!.id),
+    enabled: !!u?.streamable,
+    staleTime: 60 * 60_000,
+    retry: false,
+  })
+  const hls = transcode.data?.apple?.full
+
+  const title = u?.filename ?? (target ? fileName(target.file.path) : info?.filename ?? name ?? 'Reproducir')
+  const error = ensure.error ?? torrent.error ?? unrestrict.error
+  const failed = info && statusTone(info.status) === 'error'
+
+  return (
+    <>
+      <TopBar back title="Reproducir" />
+      <div className="space-y-4 p-4">
+        <p className="text-sm leading-snug break-all text-zinc-300">{title}</p>
+
+        {error ? (
+          <ErrorBox error={error} />
+        ) : failed ? (
+          <ErrorBox error={new Error(`Real-Debrid no puede descargarlo: ${STATUS_LABEL[info.status]}`)} />
+        ) : !info ? (
+          <Step text={ensure.isPending ? 'Añadiendo a Real-Debrid…' : 'Consultando Real-Debrid…'} />
+        ) : !ready ? (
+          <div className="space-y-3 rounded-2xl bg-zinc-900 p-4">
+            <p className="text-sm">
+              No estaba en la caché de Real-Debrid. Se está descargando ({STATUS_LABEL[info.status]}).
+            </p>
+            <ProgressBar value={info.progress} />
+            <div className="flex justify-between text-xs text-zinc-500">
+              <span>{Math.round(info.progress)}%</span>
+              <span>{formatSpeed(info.speed)}</span>
+            </div>
+            <p className="text-xs text-zinc-500">
+              Puedes esperar aquí o salir: seguirá en tu{' '}
+              <Link to={`/torrent/${info.id}`} className="text-emerald-400">
+                biblioteca
+              </Link>
+              .
+            </p>
+          </div>
+        ) : !target ? (
+          <ErrorBox error={new Error('No se encontró un archivo reproducible en este torrent')} />
+        ) : !u ? (
+          <Step text="Generando enlace…" />
+        ) : (
+          <>
+            <VideoPlayer direct={u.download} hls={hls} hlsLoading={!!u.streamable && transcode.isPending} />
+            <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+              <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
+            </p>
+            <ExternalActions url={u.download} />
+            <Link
+              to={`/torrent/${info.id}`}
+              className="flex items-center gap-2 text-sm text-zinc-400"
+            >
+              <Library className="size-4" /> Ver el torrent en la biblioteca
+            </Link>
+          </>
+        )}
+      </div>
+    </>
+  )
+}
+
+function Step({ text }: { text: string }) {
+  return (
+    <div className="flex items-center gap-3 rounded-2xl bg-zinc-900 p-4 text-sm text-zinc-300">
+      <Spinner /> {text}
+    </div>
+  )
+}
+
+/** <video> con dos fuentes: transcodificada por RD (HLS, compatible siempre) u original (directa). */
+function VideoPlayer({ direct, hls, hlsLoading }: { direct: string; hls?: string; hlsLoading: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  const [mode, setMode] = useState<'hls' | 'direct'>(hls || hlsLoading ? 'hls' : 'direct')
+  const [failed, setFailed] = useState(false)
+  const effective = hls || hlsLoading ? mode : 'direct'
+  const src = effective === 'hls' ? hls : direct
+
+  useEffect(() => {
+    const video = ref.current
+    if (!video || !src) return
+    setFailed(false)
+    let destroy: (() => void) | undefined
+    const native = video.canPlayType('application/vnd.apple.mpegurl')
+    if (effective === 'hls' && !native) {
+      // Chrome/Android/Firefox: hls.js (carga diferida para no inflar el bundle)
+      let cancelled = false
+      import('hls.js').then(({ default: Hls }) => {
+        if (cancelled) return
+        if (!Hls.isSupported()) return setFailed(true)
+        const h = new Hls()
+        h.on(Hls.Events.ERROR, (_e, data) => data.fatal && setFailed(true))
+        h.loadSource(src)
+        h.attachMedia(video)
+        destroy = () => h.destroy()
+      })
+      return () => {
+        cancelled = true
+        destroy?.()
+      }
+    }
+    video.src = src
+    return () => {
+      video.removeAttribute('src')
+      video.load()
+    }
+  }, [src, effective])
+
+  return (
+    <div className="space-y-2">
+      <div className="relative -mx-4 aspect-video bg-black sm:mx-0 sm:overflow-hidden sm:rounded-2xl">
+        {src ? (
+          <video
+            ref={ref}
+            controls
+            playsInline
+            autoPlay
+            preload="metadata"
+            onError={() => setFailed(true)}
+            className="size-full"
+          />
+        ) : (
+          <div className="flex size-full items-center justify-center gap-2 text-sm text-zinc-400">
+            <Spinner /> Preparando streaming…
+          </div>
+        )}
+        {failed ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 p-6 text-center text-sm">
+            <p>El navegador no puede reproducir este formato.</p>
+            <p className="text-xs text-zinc-400">
+              {effective === 'direct' && (hls || hlsLoading)
+                ? 'Prueba la versión transcodificada o un reproductor externo.'
+                : 'Prueba con un reproductor externo (VLC, Infuse…).'}
+            </p>
+          </div>
+        ) : null}
+      </div>
+      {hls || hlsLoading ? (
+        <div className="flex gap-2">
+          <Chip active={effective === 'hls'} onClick={() => setMode('hls')}>
+            <Tv className="mr-1 inline size-3.5" /> Transcodificado
+          </Chip>
+          <Chip active={effective === 'direct'} onClick={() => setMode('direct')}>
+            Original
+          </Chip>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ExternalActions({ url }: { url: string }) {
+  const preferred = useSettings((s) => s.player)
+  const players = [...EXTERNAL].sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
+  const btn =
+    'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-zinc-800 px-3 text-sm active:bg-zinc-700'
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-zinc-400">Abrir en</p>
+      <div className="grid grid-cols-3 gap-2">
+        {players.map((p) => (
+          <a
+            key={p.id}
+            href={playerUrl(p.id, url)}
+            className={cn(btn, p.id === preferred && 'bg-emerald-500 font-semibold text-zinc-950 active:bg-emerald-400')}
+          >
+            {p.label}
+          </a>
+        ))}
+      </div>
+      <div className="grid grid-cols-3 gap-2">
+        <a href={url} target="_blank" rel="noreferrer" className={btn}>
+          <ExternalLink className="size-4" /> Navegador
+        </a>
+        <a href={url} download className={btn}>
+          <Download className="size-4" /> Bajar
+        </a>
+        <button
+          className={btn}
+          onClick={async () => {
+            if (await copyText(url)) toast.success('Enlace copiado')
+          }}
+        >
+          <Copy className="size-4" /> Copiar
+        </button>
+      </div>
+    </div>
+  )
+}

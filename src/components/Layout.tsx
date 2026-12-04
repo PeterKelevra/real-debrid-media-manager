@@ -1,0 +1,38 @@
+import { NavLink, Outlet } from 'react-router'
+import { Library, Search, Download, UserRound } from 'lucide-react'
+import { cn } from '../lib/utils'
+
+const TABS = [
+  { to: '/', label: 'Biblioteca', icon: Library, end: true },
+  { to: '/search', label: 'Buscar', icon: Search },
+  { to: '/downloads', label: 'Descargas', icon: Download },
+  { to: '/account', label: 'Cuenta', icon: UserRound },
+]
+
+export default function Layout() {
+  return (
+    <div className="mx-auto min-h-dvh max-w-3xl pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+      <Outlet />
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/5 bg-zinc-950/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+        <div className="mx-auto flex max-w-3xl">
+          {TABS.map(({ to, label, icon: Icon, end }) => (
+            <NavLink
+              key={to}
+              to={to}
+              end={end}
+              className={({ isActive }) =>
+                cn(
+                  'flex h-16 flex-1 flex-col items-center justify-center gap-1 text-[11px] transition',
+                  isActive ? 'text-emerald-400' : 'text-zinc-500 active:text-zinc-300',
+                )
+              }
+            >
+              <Icon className="size-6" strokeWidth={1.8} />
+              {label}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+    </div>
+  )
+}
