@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { Search, X, Clock, Film, Star } from 'lucide-react'
-import type { MediaType, MetaPreview } from '../api/catalog'
-import { useCatalogSearch, useTopCatalog } from '../hooks/rd'
+import { Search, X, Clock, Film, Compass } from 'lucide-react'
+import { useCatalogSearch } from '../hooks/rd'
+import { PosterGrid } from '../components/Posters'
 import { useSettings } from '../store/settings'
-import { CenterSpinner, Chip, EmptyState, ErrorBox, TopBar } from '../components/ui'
+import { CenterSpinner, EmptyState, ErrorBox, TopBar } from '../components/ui'
 
 function useDebounced<T>(value: T, ms = 350) {
   const [v, setV] = useState(value)
@@ -20,7 +20,6 @@ export default function SearchPage() {
   const [input, setInput] = useState(params.get('q') ?? '')
   const q = useDebounced(input)
   const { recentSearches, pushSearch, update } = useSettings()
-  const [browse, setBrowse] = useState<MediaType>('movie')
 
   useEffect(() => {
     setParams(q ? { q } : {}, { replace: true })
@@ -106,60 +105,18 @@ export default function SearchPage() {
               </div>
             </section>
           ) : null}
-          <section className="pt-5">
-            <div className="flex gap-2 px-4 pb-3">
-              <Chip active={browse === 'movie'} onClick={() => setBrowse('movie')}>
-                Películas populares
-              </Chip>
-              <Chip active={browse === 'series'} onClick={() => setBrowse('series')}>
-                Series populares
-              </Chip>
-            </div>
-            <TopList type={browse} />
-          </section>
+          <Link
+            to="/explore"
+            className="mx-4 mt-5 flex items-center gap-3 rounded-2xl bg-zinc-900 p-4 active:bg-zinc-800"
+          >
+            <Compass className="size-6 text-emerald-400" />
+            <span className="flex-1">
+              <span className="block text-sm font-medium">¿No sabes qué ver?</span>
+              <span className="block text-xs text-zinc-500">Populares, novedades y géneros en Explorar</span>
+            </span>
+          </Link>
         </>
       )}
     </>
-  )
-}
-
-function TopList({ type }: { type: MediaType }) {
-  const { data, isPending, error, refetch } = useTopCatalog(type)
-  if (isPending) return <CenterSpinner />
-  if (error) return <ErrorBox error={error} onRetry={() => refetch()} />
-  return <PosterGrid items={data.slice(0, 30)} />
-}
-
-function PosterGrid({ items, onPick }: { items: MetaPreview[]; onPick?: () => void }) {
-  return (
-    <ul className="grid grid-cols-3 gap-x-3 gap-y-4 px-4 pb-6 sm:grid-cols-4 md:grid-cols-5">
-      {items.map((m) => (
-        <li key={`${m.type}-${m.id}`}>
-          <Link to={`/title/${m.type}/${m.id}`} onClick={onPick} className="block active:opacity-70">
-            <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900">
-              {m.poster ? (
-                <img src={m.poster} alt="" loading="lazy" className="size-full object-cover" />
-              ) : (
-                <div className="flex size-full items-center justify-center p-2 text-center text-xs text-zinc-500">
-                  {m.name}
-                </div>
-              )}
-              <span className="absolute top-1.5 left-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200 backdrop-blur">
-                {m.type === 'movie' ? 'Película' : 'Serie'}
-              </span>
-            </div>
-            <p className="mt-1.5 line-clamp-2 text-[13px] leading-tight text-zinc-200">{m.name}</p>
-            <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
-              {m.releaseInfo}
-              {m.imdbRating ? (
-                <>
-                  <Star className="size-3 fill-amber-400 text-amber-400" /> {m.imdbRating}
-                </>
-              ) : null}
-            </p>
-          </Link>
-        </li>
-      ))}
-    </ul>
   )
 }

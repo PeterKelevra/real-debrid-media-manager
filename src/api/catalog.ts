@@ -66,8 +66,50 @@ export async function searchCatalog(query: string): Promise<MetaPreview[]> {
   return out
 }
 
-export async function getTopCatalog(type: MediaType): Promise<MetaPreview[]> {
-  const r = await getJson<{ metas?: MetaPreview[] }>(`${CINEMETA}/catalog/${type}/top.json`)
+// ---------- Catálogos para explorar ----------
+
+export type CatalogId = 'top' | 'imdbRating' | 'year'
+
+export const CATALOGS: Record<CatalogId, { label: string; hint: string }> = {
+  top: { label: 'Populares', hint: 'Lo más visto ahora' },
+  imdbRating: { label: 'Mejor valoradas', hint: 'Destacadas en IMDb' },
+  year: { label: 'Novedades', hint: 'Estrenos por año' },
+}
+
+const GENRES_MOVIE = ['Action', 'Adventure', 'Animation', 'Biography', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Mystery', 'Romance', 'Sci-Fi', 'Sport', 'Thriller', 'War', 'Western']
+const GENRES_SERIES = [...GENRES_MOVIE, 'Reality-TV', 'Talk-Show', 'Game-Show']
+
+export const genresFor = (type: MediaType) => (type === 'movie' ? GENRES_MOVIE : GENRES_SERIES)
+
+export const GENRE_LABEL: Record<string, string> = {
+  Action: 'Acción', Adventure: 'Aventura', Animation: 'Animación', Biography: 'Biografía', Comedy: 'Comedia',
+  Crime: 'Crimen', Documentary: 'Documental', Drama: 'Drama', Family: 'Familia', Fantasy: 'Fantasía',
+  History: 'Historia', Horror: 'Terror', Mystery: 'Misterio', Romance: 'Romance', 'Sci-Fi': 'Ciencia ficción',
+  Sport: 'Deporte', Thriller: 'Suspense', War: 'Bélica', Western: 'Western', 'Reality-TV': 'Reality',
+  'Talk-Show': 'Talk show', 'Game-Show': 'Concursos',
+}
+
+/** Años disponibles en el catálogo "Novedades" (Cinemeta los exige). */
+export const catalogYears = () => {
+  const now = new Date().getFullYear()
+  return Array.from({ length: 40 }, (_, i) => String(now - i))
+}
+
+/**
+ * Página de un catálogo de Cinemeta. `genre` es un género (top/imdbRating, opcional)
+ * o un año (year, obligatorio). `skip` = elementos ya cargados.
+ */
+export async function getCatalog(
+  type: MediaType,
+  catalog: CatalogId,
+  { genre, skip = 0 }: { genre?: string; skip?: number } = {},
+): Promise<MetaPreview[]> {
+  const extras = [genre ? `genre=${encodeURIComponent(genre)}` : '', skip ? `skip=${skip}` : '']
+    .filter(Boolean)
+    .join('&')
+  const r = await getJson<{ metas?: MetaPreview[] }>(
+    `${CINEMETA}/catalog/${type}/${catalog}${extras ? `/${extras}` : ''}.json`,
+  )
   return (r.metas ?? []).map((m) => ({ ...m, type }))
 }
 
@@ -147,8 +189,8 @@ export async function getStreams(
     const text = s.title ?? s.description ?? ''
     const lines = text.split('\n')
     const meta = lines.find((l) => l.includes('👤') || l.includes('💾')) ?? ''
-    const titleLines = lines.filter((l) => l !== meta && !/^[\p{Regional_Indicator}\s/]+$/u.test(l))
     const langLine = lines.find((l) => /\p{Regional_Indicator}/u.test(l) && l !== meta) ?? ''
+    const titleLines = lines.filter((l) => l !== meta && l !== langLine)
     const { quality, rank } = parseQuality(`${s.name ?? ''} ${text}`)
     const { size, label } = parseSize(meta || text)
     out.push({

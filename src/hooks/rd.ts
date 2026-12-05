@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { rd, magnetFromHash, type RdTorrent, type RdTorrentInfo } from '../api/realdebrid'
-import { getMeta, getStreams, searchCatalog, getTopCatalog, type MediaType } from '../api/catalog'
+import { getCatalog, getMeta, getStreams, searchCatalog, type CatalogId, type MediaType } from '../api/catalog'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
 import { isActiveStatus, pickFiles, sleep } from '../lib/utils'
@@ -11,7 +11,7 @@ export const qk = {
   torrent: (id: string) => ['rd', 'torrent', id] as const,
   downloads: ['rd', 'downloads'] as const,
   search: (q: string) => ['catalog', 'search', q] as const,
-  top: (type: MediaType) => ['catalog', 'top', type] as const,
+  catalog: (type: MediaType, catalog: CatalogId, genre?: string) => ['catalog', 'list', type, catalog, genre ?? ''] as const,
   meta: (type: MediaType, id: string) => ['catalog', 'meta', type, id] as const,
   streams: (base: string, type: MediaType, id: string) => ['streams', base, type, id] as const,
 }
@@ -52,8 +52,15 @@ export const useCatalogSearch = (q: string) =>
     staleTime: 10 * 60_000,
   })
 
-export const useTopCatalog = (type: MediaType) =>
-  useQuery({ queryKey: qk.top(type), queryFn: () => getTopCatalog(type), staleTime: 60 * 60_000 })
+/** Catálogo completo con paginación infinita. */
+export const useCatalogInfinite = (type: MediaType, catalog: CatalogId, genre?: string) =>
+  useInfiniteQuery({
+    queryKey: [...qk.catalog(type, catalog, genre), 'all'],
+    queryFn: ({ pageParam }) => getCatalog(type, catalog, { genre, skip: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (last.length ? pages.reduce((n, p) => n + p.length, 0) : undefined),
+    staleTime: 60 * 60_000,
+  })
 
 export const useMeta = (type: MediaType, id: string) =>
   useQuery({ queryKey: qk.meta(type, id), queryFn: () => getMeta(type, id), staleTime: 60 * 60_000 })

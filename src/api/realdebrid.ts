@@ -127,7 +127,7 @@ const ERROR_MESSAGES: Record<number, string> = {
   30: 'Archivo torrent no válido',
   33: 'Torrent ya activo',
   34: 'Demasiadas peticiones, espera un momento',
-  35: 'Infringing file',
+  35: 'Real-Debrid ha bloqueado este archivo por derechos de autor. Prueba con otro torrent.',
   36: 'Límite de fair use alcanzado',
 }
 

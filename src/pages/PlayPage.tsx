@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Copy, Download, ExternalLink, Library, Tv, Zap } from 'lucide-react'
-import { rd, magnetFromHash, type RdTorrent } from '../api/realdebrid'
-import { addAndSelect, qk, useTorrentInfo } from '../hooks/rd'
+import { ArrowLeft, Ban, Copy, Download, ExternalLink, Library, Trash2, Tv, Zap } from 'lucide-react'
+import { rd, magnetFromHash, RdError, type RdTorrent } from '../api/realdebrid'
+import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type Player } from '../store/settings'
 import { toast } from '../store/toast'
 import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
-import { Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
+import { Button, Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
 
 const EXTERNAL: { id: Player; label: string }[] = [
   { id: 'vlc', label: 'VLC' },
@@ -84,7 +84,9 @@ export default function PlayPage() {
       <div className="space-y-4 p-4">
         <p className="text-sm leading-snug break-all text-zinc-300">{title}</p>
 
-        {error ? (
+        {error instanceof RdError && error.code === 35 ? (
+          <BlockedFile torrentId={ensure.data} />
+        ) : error ? (
           <ErrorBox error={error} />
         ) : failed ? (
           <ErrorBox error={new Error(`Real-Debrid no puede descargarlo: ${STATUS_LABEL[info.status]}`)} />
@@ -255,6 +257,42 @@ function ExternalActions({ url }: { url: string }) {
         >
           <Copy className="size-4" /> Copiar
         </button>
+      </div>
+    </div>
+  )
+}
+
+/** Real-Debrid rechaza el archivo (error 35, infringing_file). */
+function BlockedFile({ torrentId }: { torrentId?: string }) {
+  const navigate = useNavigate()
+  const del = useDeleteTorrents()
+  const [removed, setRemoved] = useState(false)
+  return (
+    <div className="space-y-4 rounded-2xl border border-amber-500/20 bg-amber-500/10 p-4">
+      <div className="flex gap-3">
+        <Ban className="size-5 shrink-0 text-amber-400" />
+        <div className="text-sm">
+          <p className="font-medium text-amber-200">Real-Debrid ha bloqueado este archivo</p>
+          <p className="mt-1 text-amber-200/70">
+            Está marcado por derechos de autor y Real-Debrid no permite reproducirlo ni descargarlo. Suele pasar con
+            torrents concretos: otro torrent del mismo título normalmente funciona.
+          </p>
+        </div>
+      </div>
+      <div className="flex gap-2">
+        <Button className="flex-1" onClick={() => navigate(-1)}>
+          <ArrowLeft className="size-4" /> Elegir otro
+        </Button>
+        {torrentId && !removed ? (
+          <Button
+            variant="danger"
+            className="flex-1"
+            loading={del.isPending}
+            onClick={() => del.mutate([torrentId], { onSuccess: () => setRemoved(true) })}
+          >
+            <Trash2 className="size-4" /> Quitar de RD
+          </Button>
+        ) : null}
       </div>
     </div>
   )

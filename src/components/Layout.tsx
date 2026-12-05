@@ -1,9 +1,10 @@
 import { NavLink, Outlet } from 'react-router'
-import { Library, Search, Download, UserRound } from 'lucide-react'
+import { Library, Search, Download, UserRound, Compass } from 'lucide-react'
 import { cn } from '../lib/utils'
 
 const TABS = [
   { to: '/', label: 'Biblioteca', icon: Library, end: true },
+  { to: '/explore', label: 'Explorar', icon: Compass },
   { to: '/search', label: 'Buscar', icon: Search },
   { to: '/downloads', label: 'Descargas', icon: Download },
   { to: '/account', label: 'Cuenta', icon: UserRound },

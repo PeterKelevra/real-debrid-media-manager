@@ -10,6 +10,7 @@ import TitlePage from './pages/TitlePage'
 import DownloadsPage from './pages/DownloadsPage'
 import AccountPage from './pages/AccountPage'
 import PlayPage from './pages/PlayPage'
+import ExplorePage from './pages/ExplorePage'
 
 export default function App() {
   const token = useSettings((s) => s.token)
@@ -21,6 +22,8 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<LibraryPage />} />
             <Route path="torrent/:id" element={<TorrentPage />} />
+            <Route path="explore" element={<Navigate to="/explore/movie/top" replace />} />
+            <Route path="explore/:type/:catalog" element={<ExplorePage />} />
             <Route path="search" element={<SearchPage />} />
             <Route path="title/:type/:id" element={<TitlePage />} />
             <Route path="downloads" element={<DownloadsPage />} />

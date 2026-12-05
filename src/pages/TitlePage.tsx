@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2 } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
 import { magnetFromHash, type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
 import { toast } from '../store/toast'
-import { useSettings } from '../store/settings'
+import { useSettings, type StreamSort } from '../store/settings'
 import { useCastHash } from '../hooks/cast'
 import { copyText, cn } from '../lib/utils'
 import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
 
-type SortKey = 'quality' | 'seeders' | 'size'
+type SortKey = StreamSort
 const SORT_LABEL: Record<SortKey, string> = { quality: 'Calidad', seeders: 'Seeds', size: 'Tamaño' }
 const QUALITIES = ['4K', '1080p', '720p', 'SD', '?']
 
@@ -213,18 +213,42 @@ function Streams({
   const castEnabled = useSettings((s) => s.castEnabled)
   const castHistory = useSettings((s) => s.castHistory)
   const castHashes = useMemo(() => new Set(castHistory.map((c) => c.hash)), [castHistory])
-  const [quality, setQuality] = useState<string | null>(null)
-  const [sort, setSort] = useState<SortKey>('quality')
+  // Calidad y orden se guardan en los ajustes para no perderlos al volver
+  const savedQuality = useSettings((s) => s.streamQuality)
+  const sort = useSettings((s) => s.streamSort)
+  const updateSettings = useSettings((s) => s.update)
+  const setQuality = (q: string | null) => updateSettings({ streamQuality: q })
+  const setSort = (v: SortKey) => updateSettings({ streamSort: v })
   const [picked, setPicked] = useState<TorrentResult | null>(null)
   const [toDelete, setToDelete] = useState<RdTorrent | null>(null)
   const del = useDeleteTorrents()
 
-  useEffect(() => setQuality(null), [streamId])
-
   const available = useMemo(() => QUALITIES.filter((q) => data?.some((r) => r.quality === q)), [data])
+  // Si este título no tiene la calidad guardada, se muestran todas (sin olvidar la preferencia)
+  const quality = savedQuality && available.includes(savedQuality) ? savedQuality : null
+
+  // Filtro de texto (se guarda en la URL para conservarlo al volver)
+  const [params, setParams] = useSearchParams()
+  const text = params.get('q') ?? ''
+  const setText = (v: string) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (v) next.set('q', v)
+        else next.delete('q')
+        return next
+      },
+      { replace: true },
+    )
+  const words = useMemo(() => text.toLowerCase().split(/\s+/).filter(Boolean), [text])
 
   const list = useMemo(() => {
-    const out = (data ?? []).filter((r) => !quality || r.quality === quality)
+    const out = (data ?? []).filter((r) => {
+      if (quality && r.quality !== quality) return false
+      if (!words.length) return true
+      const hay = `${r.title} ${r.filename ?? ''} ${r.source} ${r.languages}`.toLowerCase()
+      return words.every((w) => hay.includes(w))
+    })
     out.sort((a, b) =>
       sort === 'seeders'
         ? b.seeders - a.seeders
@@ -233,7 +257,7 @@ function Streams({
           : Number(b.cachedHint) - Number(a.cachedHint) || b.qualityRank - a.qualityRank || b.seeders - a.seeders,
     )
     return out
-  }, [data, quality, sort])
+  }, [data, quality, sort, words])
 
   const pendingHash = add.isPending ? add.variables?.hash : undefined
   const castingHash = cast.isPending ? cast.variables?.hash : undefined
@@ -244,7 +268,12 @@ function Streams({
     <section className="pt-3">
       <div className="flex items-center justify-between px-4 pb-2">
         <h3 className="text-sm font-medium text-zinc-400">
-          Torrents {data ? <span className="text-zinc-600">({list.length})</span> : null}
+          Torrents{' '}
+          {data ? (
+            <span className="text-zinc-600">
+              ({list.length !== data.length ? `${list.length} de ${data.length}` : list.length})
+            </span>
+          ) : null}
         </h3>
         <SortSelect
           value={sort}
@@ -264,13 +293,40 @@ function Streams({
           ))}
         </div>
       ) : null}
+      {data?.length ? (
+        <div className="px-4 pb-3">
+          <div className="flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-3">
+            <Search className="size-4 shrink-0 text-zinc-500" />
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Filtrar: castellano, x265, multi…"
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-zinc-600"
+              type="search"
+              enterKeyHint="search"
+              autoCorrect="off"
+              autoCapitalize="off"
+            />
+            {text ? (
+              <button onClick={() => setText('')} aria-label="Borrar filtro">
+                <X className="size-4 text-zinc-500" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
 
       {isPending ? (
         <CenterSpinner />
       ) : error ? (
         <ErrorBox error={error} onRetry={() => refetch()} />
       ) : list.length === 0 ? (
-        <EmptyState icon={<PackageOpen className="size-10" />} title="No se encontraron torrents" />
+        <EmptyState
+          icon={<PackageOpen className="size-10" />}
+          title={data?.length ? 'Ningún torrent coincide con los filtros' : 'No se encontraron torrents'}
+        >
+          {data?.length ? 'Prueba con otro texto o con otra calidad.' : null}
+        </EmptyState>
       ) : (
         <ul className="space-y-2 px-4 pb-6">
           {list.map((r) => {

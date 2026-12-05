@@ -42,7 +42,7 @@ createRoot(document.getElementById('root')!).render(
           // Persistimos biblioteca, cuenta y metadatos para que la app abra al instante
           shouldDehydrateQuery: (q) =>
             q.state.status === 'success' &&
-            (q.queryKey[0] === 'rd' || (q.queryKey[0] === 'catalog' && q.queryKey[1] !== 'search')),
+            (q.queryKey[0] === 'rd' || (q.queryKey[0] === 'catalog' && q.queryKey[1] !== 'search' && q.queryKey.at(-1) !== 'all')),
         },
       }}
     >

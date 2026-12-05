@@ -105,6 +105,41 @@ export function SortSelect<T extends string>({
   )
 }
 
+/** Desplegable nativo con etiqueta (abre el selector del sistema en móvil). */
+export function Select<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  className,
+}: {
+  label: string
+  value: T
+  options: { value: T; label: string }[]
+  onChange: (v: T) => void
+  className?: string
+}) {
+  return (
+    <label className={cn('block min-w-0', className)}>
+      <span className="mb-1 block text-[11px] font-medium tracking-wide text-zinc-500 uppercase">{label}</span>
+      <span className="relative block">
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value as T)}
+          className="rd-select h-11 w-full appearance-none truncate rounded-xl border border-white/10 bg-zinc-900 pr-8 pl-3 text-zinc-100 outline-none focus:border-emerald-500/60"
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDown className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-zinc-500" />
+      </span>
+    </label>
+  )
+}
+
 export function Chip({ active, children, onClick }: { active?: boolean; children: ReactNode; onClick?: () => void }) {
   return (
     <button

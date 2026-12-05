@@ -5,6 +5,7 @@ export type FileSelection = 'videos' | 'all'
 export type Player = 'browser' | 'vlc' | 'infuse' | 'outplayer' | 'mx' | 'nplayer'
 export type LibrarySort = 'added' | 'name' | 'size'
 export type LibraryFilter = 'all' | 'downloaded' | 'active' | 'error'
+export type StreamSort = 'quality' | 'seeders' | 'size'
 
 export interface CastRecord {
   hash: string
@@ -34,6 +35,9 @@ interface SettingsState {
   castHistory: CastRecord[]
   /** URL del proxy CORS de Real-Debrid (vacío = el de la build, o directo en localhost). */
   rdProxyUrl: string
+  /** Filtro de calidad y orden de los torrents en la ficha (se recuerdan). */
+  streamQuality: string | null
+  streamSort: StreamSort
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -57,6 +61,8 @@ export const useSettings = create<SettingsState>()(
       castEnabled: false,
       castHistory: [],
       rdProxyUrl: '',
+      streamQuality: null,
+      streamSort: 'quality',
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),
