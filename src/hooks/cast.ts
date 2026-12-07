@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { castLibraryTorrent, deleteCast, guessCastKeys } from '../api/dmmcast'
+import { castLibraryTorrent, deleteCast, guessCastKeys, listDmmCasts } from '../api/dmmcast'
 import { rd, type RdTorrent, type RdTorrentInfo } from '../api/realdebrid'
 import { useSettings, type CastRecord } from '../store/settings'
 import { toast } from '../store/toast'
@@ -72,4 +72,51 @@ export function useUncast() {
     onSuccess: (any) => toast.success(any ? 'Quitado de DMM Cast' : 'Quitado de la lista (no estaba en DMM)'),
     onError: (e) => toast.error((e as Error).message),
   })
+}
+
+/**
+ * Sincroniza el historial local con DMM: DMM pasa a ser la fuente de verdad, así que
+ * lo que no esté en su lista se quita de aquí. Se conservan título y fecha conocidos.
+ */
+export async function syncCastsFromDmm(): Promise<number> {
+  const links = await listDmmCasts()
+  const local = useSettings.getState().castHistory
+  const groups = new Map<string, CastRecord>()
+  for (const l of links) {
+    const hash = l.hash.toLowerCase()
+    const imdbId = l.imdbId.split(':')[0]
+    const id = `${hash}|${imdbId}`
+    const prev = local.find((c) => c.hash === hash && c.imdbId === imdbId)
+    const rec = groups.get(id) ?? {
+      hash,
+      imdbId,
+      title: prev?.title ?? imdbId,
+      keys: [],
+      stremioUrl: prev?.stremioUrl ?? l.url,
+      at: prev?.at ?? new Date().toISOString(),
+    }
+    if (!rec.keys.includes(l.imdbId)) rec.keys.push(l.imdbId)
+    groups.set(id, rec)
+  }
+  const next = [...groups.values()]
+  useSettings.getState().update({ castHistory: next })
+  return next.length
+}
+
+/** Sincronización manual desde Cuenta. */
+export function useSyncCasts() {
+  return useMutation({
+    mutationFn: syncCastsFromDmm,
+    onSuccess: (n) => toast.success(n ? `${n} enlaces sincronizados con DMM` : 'No tienes nada en DMM Cast'),
+    onError: (e) => toast.error((e as Error).message),
+  })
+}
+
+let autoSynced = false
+/** Al abrir la app: sincroniza en silencio si hay sesión y DMM Cast está activado (una vez por carga). */
+export function autoSyncCasts() {
+  const st = useSettings.getState()
+  if (autoSynced || !st.token || !st.castEnabled) return
+  autoSynced = true
+  syncCastsFromDmm().catch((e) => console.warn('Sincronización con DMM:', (e as Error).message))
 }

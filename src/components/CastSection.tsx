@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Cast, ExternalLink, Trash2, Play } from 'lucide-react'
+import { Cast, ExternalLink, RefreshCw, Trash2, Play } from 'lucide-react'
 import { DMM_CAST_SETUP_URL } from '../api/dmmcast'
 import { useSettings, type CastRecord } from '../store/settings'
-import { useUncast } from '../hooks/cast'
+import { useSyncCasts, useUncast } from '../hooks/cast'
 import { timeAgo, cn } from '../lib/utils'
 import { Button, Sheet } from './ui'
 
@@ -11,6 +11,7 @@ export function CastSection({ toggle }: { toggle: React.ReactNode }) {
   const [showAll, setShowAll] = useState(false)
   const [confirm, setConfirm] = useState<CastRecord | null>(null)
   const uncast = useUncast()
+  const sync = useSyncCasts()
   const list = showAll ? castHistory : castHistory.slice(0, 5)
 
   return (
@@ -30,9 +31,15 @@ export function CastSection({ toggle }: { toggle: React.ReactNode }) {
         Configurar / instalar el addon en DMM <ExternalLink className="size-3.5" />
       </a>
 
+      {castEnabled ? (
+        <Button className="w-full" loading={sync.isPending} onClick={() => sync.mutate()}>
+          <RefreshCw className="size-4" /> Sincronizar con DMM
+        </Button>
+      ) : null}
+
       {castEnabled && castHistory.length ? (
         <div className="border-t border-white/5 pt-3">
-          <p className="mb-1 text-xs font-medium text-zinc-400">Enviados desde este dispositivo</p>
+          <p className="mb-1 text-xs font-medium text-zinc-400">Enviados</p>
           <ul className="divide-y divide-white/5">
             {list.map((c) => (
               <li key={`${c.hash}-${c.imdbId}`} className="flex items-center gap-2 py-2">

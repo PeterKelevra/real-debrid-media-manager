@@ -9,7 +9,11 @@
  * `application/x-www-form-urlencoded` (petición "simple", sin preflight), que su
  * `extractToken` también acepta. Nunca va en la URL.
  */
-import { getToken } from '../store/settings'
+import { getToken, useSettings } from '../store/settings'
+import { BUILD_PROXY } from './realdebrid'
+
+/** Worker proxy desplegado (worker/), usado si no hay proxy configurado. */
+const DEFAULT_PROXY = 'https://rd-proxy.peterkelevra.workers.dev'
 
 export const DMM_BASE = 'https://debridmediamanager.com'
 export const DMM_CAST_SETUP_URL = `${DMM_BASE}/stremio`
@@ -77,4 +81,36 @@ export function guessCastKeys(imdbId: string, paths: string[], result?: { season
   }
   if (keys.size === 0) keys.add(imdbId)
   return [...keys]
+}
+
+/** Entrada de la lista de DMM (`/api/stremio/links`): imdbId puede ser `tt123` o `tt123:temporada:episodio`. */
+export interface DmmCastLink {
+  imdbId: string
+  hash: string
+  url: string
+  link: string
+  size?: number
+}
+
+/**
+ * Lista tus casts en DMM. DMM no admite CORS con cabecera Authorization, así que
+ * la petición pasa por el worker proxy (worker/), que solo reenvía esta ruta.
+ */
+export async function listDmmCasts(): Promise<DmmCastLink[]> {
+  const token = getToken()
+  if (!token) throw new Error('Falta el token de Real-Debrid')
+  // DMM no admite CORS para esta petición desde ningún origen (ni localhost), así que siempre va por el worker.
+  const proxy = (useSettings.getState().rdProxyUrl.trim() || BUILD_PROXY || DEFAULT_PROXY).replace(/\/+$/, '')
+  let res: Response
+  try {
+    res = await fetch(`${proxy}/dmm/api/stremio/links`, { headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    throw new Error('No se pudo conectar con el proxy')
+  }
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string }
+    throw new Error(`DMM: ${err.error ?? `error ${res.status}`}`)
+  }
+  const json = (await res.json()) as DmmCastLink[] | { links?: DmmCastLink[] }
+  return Array.isArray(json) ? json : (json.links ?? [])
 }

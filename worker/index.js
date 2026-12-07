@@ -7,10 +7,13 @@
  *  - solo acepta peticiones de los orígenes permitidos (ALLOWED_ORIGINS),
  *  - en /unrestrict/link añade la IP pública del usuario (como hace DMM), para que
  *    Real-Debrid genere el enlace para tu IP y no para la de Cloudflare.
+ *  - /dmm/api/stremio/links (solo GET) lista tus casts de DMM Cast, que DMM no
+ *    expone a CORS. Es la única ruta de DMM que se reenvía.
  * No guarda nada: el token viaja en la cabecera Authorization y solo se reenvía.
  */
 
 const UPSTREAM = 'https://api.real-debrid.com'
+const DMM_LINKS = 'https://debridmediamanager.com/api/stremio/links'
 
 function corsHeaders(origin) {
   return {
@@ -44,6 +47,17 @@ export default {
 
     if (!originOk) return new Response('Origin not allowed', { status: 403 })
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) })
+    if (url.pathname === '/dmm/api/stremio/links') {
+      if (request.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: corsHeaders(origin) })
+      const auth = request.headers.get('Authorization')
+      if (!auth) return new Response('Missing token', { status: 401, headers: corsHeaders(origin) })
+      const up = await fetch(DMM_LINKS, { headers: { Authorization: auth } })
+      const out = new Headers(corsHeaders(origin))
+      const ct = up.headers.get('Content-Type')
+      if (ct) out.set('Content-Type', ct)
+      return new Response(up.body, { status: up.status, headers: out })
+    }
+
     if (!url.pathname.startsWith('/rest/1.0/')) {
       return new Response('Not found', { status: 404, headers: corsHeaders(origin) })
     }

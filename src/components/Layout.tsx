@@ -1,6 +1,8 @@
+import { useEffect } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { Library, Search, Download, UserRound, Compass } from 'lucide-react'
 import { cn } from '../lib/utils'
+import { autoSyncCasts } from '../hooks/cast'
 
 const TABS = [
   { to: '/', label: 'Biblioteca', icon: Library, end: true },
@@ -11,6 +13,7 @@ const TABS = [
 ]
 
 export default function Layout() {
+  useEffect(() => autoSyncCasts(), [])
   return (
     <div className="mx-auto min-h-dvh max-w-3xl pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
       <Outlet />
