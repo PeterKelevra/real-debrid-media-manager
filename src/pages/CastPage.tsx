@@ -5,7 +5,7 @@ import { getMeta } from '../api/catalog'
 import { type CastRecord } from '../store/settings'
 import { useSettings } from '../store/settings'
 import { useUncast } from '../hooks/cast'
-import { formatBytes, timeAgo } from '../lib/utils'
+import { castOpenUrl, formatBytes, timeAgo } from '../lib/utils'
 import { EmptyState, TopBar } from '../components/ui'
 import { SwipeRow } from '../components/SwipeRow'
 
@@ -62,7 +62,7 @@ export default function CastPage() {
           {list.map((c) => (
             <SwipeRow
               key={`${c.hash}-${c.imdbId}`}
-              onOpen={() => c.stremioUrl && window.open(c.stremioUrl, '_blank')}
+              onOpen={() => (window.location.href = castOpenUrl(c))}
               onDelete={(onError) => uncast.mutate(c, { onError })}
             >
               <CastBody c={c} />

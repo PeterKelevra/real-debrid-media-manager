@@ -6,7 +6,7 @@ import { normalizeAddonUrl } from '../api/catalog'
 import { DEFAULT_TORRENTIO_URL, useSettings, type FileSelection, type Player } from '../store/settings'
 import { toast } from '../store/toast'
 import { formatBytes, formatDate, cn } from '../lib/utils'
-import { Button, ErrorBox, Sheet, Spinner, TopBar } from '../components/ui'
+import { Button, ErrorBox, Select, Sheet, Spinner, TopBar } from '../components/ui'
 import { CastSection } from '../components/CastSection'
 import { ProxySetting } from '../components/ProxySetting'
 
@@ -124,20 +124,11 @@ export default function AccountPage() {
         </Group>
 
         <Group title="Reproductor">
-          <div className="grid grid-cols-2 gap-2">
-            {PLAYERS.map((p) => (
-              <button
-                key={p.id}
-                onClick={() => s.update({ player: p.id })}
-                className={cn(
-                  'min-h-11 rounded-xl px-3 text-sm',
-                  s.player === p.id ? 'bg-emerald-500 font-semibold text-zinc-950' : 'bg-zinc-800 text-zinc-300',
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
+          <Select<Player>
+            value={s.player}
+            options={PLAYERS.map((p) => ({ value: p.id, label: p.label }))}
+            onChange={(v) => s.update({ player: v })}
+          />
         </Group>
 
         <Group title="Fuente de búsqueda de torrents">

@@ -38,6 +38,7 @@ import {
   cn,
   linkMap,
   rdDate,
+  castOpenUrl,
 } from '../lib/utils'
 import {
   Button,
@@ -147,7 +148,7 @@ export default function TorrentPage() {
             </Button>
             {castRecord ? (
               <a
-                href={castRecord.stremioUrl}
+                href={castOpenUrl(castRecord)}
                 className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
               >
                 Abrir en Stremio

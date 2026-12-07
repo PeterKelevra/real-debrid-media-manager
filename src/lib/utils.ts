@@ -176,3 +176,12 @@ export function rdDate(value: string): Date {
   ms = naive - parisOffset(ms) * 60_000 // segunda pasada por si cruza un cambio de hora
   return new Date(ms)
 }
+
+/**
+ * URL para abrir un cast en Stremio: la ficha del título por su IMDb id. Se usa siempre,
+ * porque el enlace que devolvió DMM solo sirve si el envío se hizo desde este dispositivo.
+ */
+export function castOpenUrl(c: { imdbId: string; keys: string[] }) {
+  const type = c.keys.some((k) => k.includes(':')) ? 'series' : 'movie'
+  return `stremio:///detail/${type}/${c.imdbId}`
+}

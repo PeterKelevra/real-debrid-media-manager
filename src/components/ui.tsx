@@ -120,7 +120,7 @@ export function Select<T extends string>({
   onChange,
   className,
 }: {
-  label: string
+  label?: string
   value: T
   options: { value: T; label: string }[]
   onChange: (v: T) => void
@@ -128,7 +128,9 @@ export function Select<T extends string>({
 }) {
   return (
     <label className={cn('block min-w-0', className)}>
-      <span className="mb-1 block text-[11px] font-medium tracking-wide text-zinc-500 uppercase">{label}</span>
+      {label ? (
+        <span className="mb-1 block text-[11px] font-medium tracking-wide text-zinc-500 uppercase">{label}</span>
+      ) : null}
       <span className="relative block">
         <select
           value={value}

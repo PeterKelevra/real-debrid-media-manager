@@ -15,9 +15,11 @@ const TABS = [
 export default function Layout() {
   useEffect(() => autoSyncCasts(), [])
   return (
-    <div className="mx-auto min-h-dvh max-w-3xl pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
-      <Outlet />
-      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-white/5 bg-zinc-950/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col">
+      <div className="flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
+        <Outlet />
+      </div>
+      <nav className="sticky bottom-0 z-30 border-t border-white/5 bg-zinc-950/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
         <div className="mx-auto flex max-w-3xl">
           {TABS.map(({ to, label, icon: Icon, end }) => (
             <NavLink
