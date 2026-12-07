@@ -237,12 +237,25 @@ export function Sheet({
 }) {
   useEffect(() => {
     if (!open) return
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    // Bloqueo de scroll de la página: overflow:hidden no basta en iOS Safari (el scroll
+    // rebota al fondo y desplaza los elementos fijos), así que se fija el body.
+    const y = window.scrollY
+    const b = document.body.style
+    const prev = { position: b.position, top: b.top, left: b.left, right: b.right, width: b.width }
+    b.position = 'fixed'
+    b.top = `-${y}px`
+    b.left = '0'
+    b.right = '0'
+    b.width = '100%'
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', onKey)
     return () => {
-      document.body.style.overflow = prev
+      b.position = prev.position
+      b.top = prev.top
+      b.left = prev.left
+      b.right = prev.right
+      b.width = prev.width
+      window.scrollTo(0, y)
       window.removeEventListener('keydown', onKey)
     }
   }, [open, onClose])
@@ -251,7 +264,7 @@ export function Sheet({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div className="animate-fade absolute inset-0 bg-black/60" onClick={onClose} />
-      <div className="animate-sheet relative max-h-[88dvh] w-full overflow-y-auto rounded-t-3xl border-t border-white/10 bg-zinc-900 pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-w-lg sm:rounded-3xl sm:border">
+      <div className="animate-sheet relative max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-3xl border-t border-white/10 bg-zinc-900 pb-[max(1rem,env(safe-area-inset-bottom))] sm:max-w-lg sm:rounded-3xl sm:border">
         <div className="sticky top-0 z-10 bg-zinc-900 px-5 pt-3 pb-2">
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-700 sm:hidden" />
           <div className="flex items-start gap-3">
