@@ -10,6 +10,7 @@ import {
   type MediaType,
 } from '../api/catalog'
 import { useCatalogInfinite, useCatalogSearch } from '../hooks/rd'
+import { useSettings } from '../store/settings'
 import { PosterGrid } from '../components/Posters'
 import { CenterSpinner, EmptyState, ErrorBox, Select, Spinner, TopBar } from '../components/ui'
 
@@ -49,6 +50,7 @@ export default function ExplorePage() {
   const { type: rawType, catalog: rawCatalog } = useParams()
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
+  const update = useSettings((s) => s.update)
   const type: MediaType = rawType === 'series' ? 'series' : 'movie'
   const catalog: CatalogId = isCatalog(rawCatalog) ? rawCatalog : 'top'
   const years = catalogYears()
@@ -109,12 +111,18 @@ export default function ExplorePage() {
     if (g) sp.set('genre', g)
     if (text) sp.set('q', text)
     const qs = sp.toString()
+    // Se recuerda tipo, listado y género (no el texto buscado)
+    const saved = new URLSearchParams()
+    if (g) saved.set('genre', g)
+    const savedQs = saved.toString()
+    update({ exploreTo: `/explore/${t}/${c}${savedQs ? `?${savedQs}` : ''}` })
     navigate(`/explore/${t}/${c}${qs ? `?${qs}` : ''}`, { replace: true })
   }
 
   const isDefault = type === 'movie' && catalog === 'top' && !genre && !input
   const reset = () => {
     setInput('')
+    update({ exploreTo: '/explore/movie/top' })
     navigate('/explore/movie/top', { replace: true })
   }
 

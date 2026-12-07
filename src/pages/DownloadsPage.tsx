@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useRef, useState } from 'react'
 import { Download, Search, X, RefreshCw, Trash2, Play, Copy, Share2, Tv } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { rd, type RdDownload } from '../api/realdebrid'
@@ -15,6 +15,7 @@ export default function DownloadsPage() {
   const [picked, setPicked] = useState<RdDownload | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const clear = useClearDownloads()
+  const del = useDeleteDownload()
 
   const list = useMemo(() => {
     const words = dq.toLowerCase().split(/\s+/).filter(Boolean)
@@ -75,16 +76,14 @@ export default function DownloadsPage() {
       ) : (
         <ul className="divide-y divide-white/5">
           {list.map((d) => (
-            <li key={d.id}>
-              <button onClick={() => setPicked(d)} className="flex w-full gap-3 px-4 py-3 text-left active:bg-zinc-900">
-                <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[15px] leading-snug break-all">{d.filename}</p>
-                  <p className="mt-1 text-xs text-zinc-500">
-                    {formatBytes(d.filesize)} · {d.host} · {timeAgo(rdDate(d.generated))}
-                  </p>
-                </div>
-              </button>
-            </li>
+            <SwipeRow key={d.id} onOpen={() => setPicked(d)} onDelete={(onError) => del.mutate(d.id, { onError })}>
+              <div className="min-w-0 flex-1">
+                <p className="line-clamp-2 text-[15px] leading-snug break-all">{d.filename}</p>
+                <p className="mt-1 text-xs text-zinc-500">
+                  {formatBytes(d.filesize)} · {d.host} · {timeAgo(rdDate(d.generated))}
+                </p>
+              </div>
+            </SwipeRow>
           ))}
         </ul>
       )}
@@ -113,6 +112,90 @@ export default function DownloadsPage() {
         </div>
       </Sheet>
     </>
+  )
+}
+
+/** Distancia (px) a la que hay que deslizar para borrar al soltar. */
+const DELETE_AT = 120
+
+/**
+ * Fila deslizable (móvil): deslizar a la izquierda y soltar pasado el umbral borra el enlace del historial.
+ * Un toque abre la hoja de detalle.
+ */
+function SwipeRow({
+  children,
+  onOpen,
+  onDelete,
+}: {
+  children: React.ReactNode
+  onOpen: () => void
+  /** Borra la fila; si falla, llama a onError para devolverla a su sitio. */
+  onDelete: (onError: () => void) => void
+}) {
+  const [offset, setOffset] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  const offsetRef = useRef(0)
+  const drag = useRef<{ x: number } | null>(null)
+  const moved = useRef(false)
+
+  const place = (v: number) => {
+    offsetRef.current = v
+    setOffset(v)
+  }
+
+  function onPointerDown(e: React.PointerEvent) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    drag.current = { x: e.clientX }
+    moved.current = false
+    setDragging(true)
+  }
+
+  function onPointerMove(e: React.PointerEvent) {
+    const d = drag.current
+    if (!d) return
+    const delta = e.clientX - d.x
+    if (Math.abs(delta) > 8) moved.current = true
+    if (moved.current) place(Math.min(0, delta))
+  }
+
+  function onPointerUp() {
+    if (!drag.current) return
+    drag.current = null
+    setDragging(false)
+    if (moved.current && offsetRef.current <= -DELETE_AT) {
+      place(-window.innerWidth)
+      onDelete(() => place(0))
+    } else {
+      place(0)
+    }
+  }
+
+  function onClick() {
+    if (moved.current) return
+    onOpen()
+  }
+
+  return (
+    <li className="relative overflow-hidden">
+      <div
+        className={cn('absolute inset-0 flex items-center justify-end bg-red-600 px-5 text-white', offset === 0 && 'invisible')}
+      >
+        <span className="flex items-center gap-2 text-sm font-medium">
+          <Trash2 className="size-5" /> Quitar
+        </span>
+      </div>
+      <button
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onClick={onClick}
+        className="relative flex w-full touch-pan-y gap-3 bg-zinc-950 px-4 py-3 text-left select-none"
+        style={{ transform: `translateX(${offset}px)`, transition: dragging ? 'none' : 'transform 200ms ease-out' }}
+      >
+        {children}
+      </button>
+    </li>
   )
 }
 

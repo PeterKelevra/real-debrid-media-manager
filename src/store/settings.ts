@@ -38,6 +38,8 @@ interface SettingsState {
   /** Filtro de calidad y orden de los torrents en la ficha (se recuerdan). */
   streamQuality: string | null
   streamSort: StreamSort
+  /** Última vista de Explorar (tipo, listado y género), para volver a ella al entrar. */
+  exploreTo: string
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -63,6 +65,7 @@ export const useSettings = create<SettingsState>()(
       rdProxyUrl: '',
       streamQuality: null,
       streamSort: 'quality',
+      exploreTo: '/explore/movie/top',
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),

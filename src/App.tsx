@@ -12,6 +12,12 @@ import AccountPage from './pages/AccountPage'
 import PlayPage from './pages/PlayPage'
 import ExplorePage from './pages/ExplorePage'
 
+/** Entrar en Explorar lleva a la última vista usada (tipo, listado y género). */
+function ExploreEntry() {
+  const to = useSettings((s) => s.exploreTo)
+  return <Navigate to={to} replace />
+}
+
 export default function App() {
   const token = useSettings((s) => s.token)
 
@@ -22,7 +28,7 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<LibraryPage />} />
             <Route path="torrent/:id" element={<TorrentPage />} />
-            <Route path="explore" element={<Navigate to="/explore/movie/top" replace />} />
+            <Route path="explore" element={<ExploreEntry />} />
             <Route path="explore/:type/:catalog" element={<ExplorePage />} />
             <Route path="search" element={<SearchPage />} />
             <Route path="title/:type/:id" element={<TitlePage />} />
