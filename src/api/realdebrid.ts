@@ -213,9 +213,6 @@ export const rd = {
       (r) => r.data,
     ),
 
-  addTorrentFile: (file: File) =>
-    request<{ id: string; uri: string }>('/torrents/addTorrent', { method: 'PUT', body: file }).then((r) => r.data),
-
   selectFiles: (id: string, files: 'all' | number[]) =>
     request<void>(`/torrents/selectFiles/${id}`, {
       method: 'POST',

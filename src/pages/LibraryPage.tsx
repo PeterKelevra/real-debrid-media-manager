@@ -1,7 +1,6 @@
-import { useDeferredValue, useMemo, useRef, useState } from 'react'
+import { useDeferredValue, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
-  Plus,
   Search,
   X,
   RefreshCw,
@@ -9,11 +8,9 @@ import {
   Square,
   Trash2,
   Library as LibraryIcon,
-  FileUp,
-  Magnet,
 } from 'lucide-react'
 import type { RdTorrent } from '../api/realdebrid'
-import { useAddMagnet, useDeleteTorrents, useTorrents } from '../hooks/rd'
+import { useDeleteTorrents, useTorrents } from '../hooks/rd'
 import { useSettings, type LibraryFilter, type LibrarySort } from '../store/settings'
 import { rdDate, formatBytes, formatSpeed, isActiveStatus, statusTone, timeAgo, cn } from '../lib/utils'
 import {
@@ -62,7 +59,6 @@ export default function LibraryPage() {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [confirmOpen, setConfirmOpen] = useState(false)
-  const [addOpen, setAddOpen] = useState(false)
   const del = useDeleteTorrents()
   const castHistory = useSettings((s) => s.castHistory)
   const castedHashes = useMemo(() => new Set(castHistory.map((c) => c.hash)), [castHistory])
@@ -225,15 +221,7 @@ export default function LibraryPage() {
             <Trash2 className="size-4" /> Borrar ({selected.size})
           </Button>
         </div>
-      ) : (
-        <button
-          onClick={() => setAddOpen(true)}
-          className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-30 flex size-14 items-center justify-center rounded-2xl bg-emerald-500 text-zinc-950 shadow-lg shadow-emerald-500/20 active:scale-95"
-          aria-label="Añadir torrent"
-        >
-          <Plus className="size-7" />
-        </button>
-      )}
+      ) : null}
 
       <Sheet open={confirmOpen} onClose={() => setConfirmOpen(false)} title="¿Borrar torrents?">
         <p className="text-sm text-zinc-400">
@@ -260,8 +248,6 @@ export default function LibraryPage() {
           </Button>
         </div>
       </Sheet>
-
-      <AddSheet open={addOpen} onClose={() => setAddOpen(false)} />
     </>
   )
 }
@@ -322,71 +308,5 @@ function TorrentRow({
         </Link>
       )}
     </li>
-  )
-}
-
-function AddSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [text, setText] = useState('')
-  const fileRef = useRef<HTMLInputElement>(null)
-  const add = useAddMagnet()
-
-  const magnets = text
-    .split(/\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.startsWith('magnet:') || /^[a-f0-9]{40}$/i.test(s))
-
-  const done = () => {
-    setText('')
-    onClose()
-  }
-
-  return (
-    <Sheet open={open} onClose={onClose} title="Añadir a Real-Debrid">
-      <textarea
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        rows={4}
-        placeholder="Pega uno o varios magnets o hashes (uno por línea)"
-        className="w-full resize-none rounded-xl border border-white/10 bg-zinc-950 p-3 outline-none placeholder:text-zinc-600 focus:border-emerald-500/60"
-      />
-      <div className="mt-3 flex gap-2">
-        <Button
-          className="flex-1"
-          onClick={async () => {
-            try {
-              const clip = await navigator.clipboard.readText()
-              setText((t) => (t ? `${t}\n${clip}` : clip))
-            } catch {
-              /* permiso denegado */
-            }
-          }}
-        >
-          Pegar
-        </Button>
-        <Button className="flex-1" onClick={() => fileRef.current?.click()}>
-          <FileUp className="size-4" /> .torrent
-        </Button>
-      </div>
-      <input
-        ref={fileRef}
-        type="file"
-        accept=".torrent,application/x-bittorrent"
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) add.mutate({ file }, { onSuccess: done })
-        }}
-      />
-      <Button
-        variant="primary"
-        className="mt-3 w-full"
-        disabled={magnets.length === 0}
-        loading={add.isPending}
-        onClick={() => add.mutate({ magnets }, { onSuccess: done })}
-      >
-        <Magnet className="size-4" /> Añadir {magnets.length > 1 ? `${magnets.length} magnets` : ''}
-      </Button>
-    </Sheet>
   )
 }

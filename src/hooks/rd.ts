@@ -157,35 +157,6 @@ export function useAddHash() {
   })
 }
 
-export function useAddMagnet() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: async (input: { magnets?: string[]; file?: File }) => {
-      const results: RdTorrentInfo[] = []
-      if (input.file) {
-        const { id } = await rd.addTorrentFile(input.file)
-        const info = await waitForFiles(id)
-        if (info.status === 'waiting_files_selection')
-          await rd.selectFiles(id, pickFiles(info.files, useSettings.getState().fileSelection))
-        results.push(await rd.torrentInfo(id))
-      }
-      for (const m of input.magnets ?? []) {
-        const magnet = /^[a-f0-9]{40}$/i.test(m) ? magnetFromHash(m.toLowerCase()) : m
-        results.push(await addAndSelect(magnet))
-      }
-      return results
-    },
-    onSuccess: (r) => {
-      toast.success(r.length === 1 ? 'Torrent añadido' : `${r.length} torrents añadidos`)
-      return invalidateLibrary(qc)
-    },
-    onError: (e) => {
-      toast.error((e as Error).message)
-      return invalidateLibrary(qc)
-    },
-  })
-}
-
 export function useDeleteTorrents() {
   const qc = useQueryClient()
   return useMutation({

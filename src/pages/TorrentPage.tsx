@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
-  MoreVertical,
   Play,
   Download,
   Copy,
@@ -56,7 +55,6 @@ export default function TorrentPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { data: info, isPending, error, refetch } = useTorrentInfo(id)
-  const [menuOpen, setMenuOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editing, setEditing] = useState<Set<number> | null>(null)
   const [fileSheet, setFileSheet] = useState<{ file: RdTorrentFile; link: string } | null>(null)
@@ -121,19 +119,7 @@ export default function TorrentPage() {
 
   return (
     <>
-      <TopBar
-        back
-        title="Torrent"
-        right={
-          <button
-            onClick={() => setMenuOpen(true)}
-            className="flex size-11 items-center justify-center rounded-full active:bg-zinc-800"
-            aria-label="Acciones"
-          >
-            <MoreVertical className="size-5" />
-          </button>
-        }
-      />
+      <TopBar back title="Torrent" />
 
       <section className="px-4 pt-4 pb-2">
         <h2 className="text-lg leading-snug font-semibold break-all">{info.filename}</h2>
@@ -170,6 +156,43 @@ export default function TorrentPage() {
           </div>
         ) : null}
       </section>
+
+      <div className="grid grid-cols-1 gap-2 px-4 pt-3 pb-2 md:grid-cols-2">
+        {/* Magnet y hash solo en escritorio: en móvil no tienen uso */}
+        <div className="hidden md:contents">
+          <Button onClick={async () => {
+            if (await copyText(magnet)) toast.success('Magnet copiado')
+          }}>
+            <Magnet className="size-4" /> Copiar magnet
+          </Button>
+          <Button onClick={async () => {
+            const r = await shareOrCopy({ title: info.filename, text: magnet })
+            if (r === 'copied') toast.success('Magnet copiado')
+          }}>
+            <Share2 className="size-4" /> Compartir magnet
+          </Button>
+        </div>
+        <Button
+          loading={reinsert.isPending}
+          title="Vuelve a añadirlo con los mismos archivos y borra este"
+          onClick={() =>
+            reinsert.mutate(
+              { info },
+              { onSuccess: (next) => navigate(`/torrent/${next.id}`, { replace: true }) },
+            )
+          }
+        >
+          <RotateCcw className="size-4" /> Reinsertar
+        </Button>
+        <div className="hidden md:contents">
+          <Button onClick={() => copyText(info.hash).then(() => toast.success('Hash copiado'))}>
+            <Copy className="size-4" /> Copiar hash
+          </Button>
+        </div>
+        <Button variant="danger" className="md:col-span-2" onClick={() => setConfirmDelete(true)}>
+          <Trash2 className="size-4" /> Borrar torrent
+        </Button>
+      </div>
 
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
         <h3 className="text-sm font-medium text-zinc-400">
@@ -244,65 +267,6 @@ export default function TorrentPage() {
           </Button>
         </div>
       ) : null}
-
-      <Sheet open={menuOpen} onClose={() => setMenuOpen(false)} title="Acciones">
-        <SheetAction
-          icon={<Copy className="size-5" />}
-          onClick={async () => {
-            if (await copyText(magnet)) toast.success('Magnet copiado')
-            setMenuOpen(false)
-          }}
-        >
-          Copiar magnet
-        </SheetAction>
-        <SheetAction
-          icon={<Share2 className="size-5" />}
-          onClick={async () => {
-            const r = await shareOrCopy({ title: info.filename, text: magnet })
-            if (r === 'copied') toast.success('Magnet copiado')
-            setMenuOpen(false)
-          }}
-        >
-          Compartir magnet
-        </SheetAction>
-        <SheetAction
-          icon={<RotateCcw className="size-5" />}
-          hint="Vuelve a añadirlo con los mismos archivos y borra este"
-          loading={reinsert.isPending}
-          onClick={() =>
-            reinsert.mutate(
-              { info },
-              {
-                onSuccess: (next) => {
-                  setMenuOpen(false)
-                  navigate(`/torrent/${next.id}`, { replace: true })
-                },
-              },
-            )
-          }
-        >
-          Reinsertar
-        </SheetAction>
-        <SheetAction
-          icon={<Magnet className="size-5" />}
-          onClick={() => {
-            copyText(info.hash).then(() => toast.success('Hash copiado'))
-            setMenuOpen(false)
-          }}
-        >
-          Copiar hash
-        </SheetAction>
-        <SheetAction
-          danger
-          icon={<Trash2 className="size-5" />}
-          onClick={() => {
-            setMenuOpen(false)
-            setConfirmDelete(true)
-          }}
-        >
-          Borrar torrent
-        </SheetAction>
-      </Sheet>
 
       <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="¿Borrar este torrent?">
         <p className="text-sm break-all text-zinc-400">{info.filename}</p>
