@@ -79,13 +79,20 @@ export function SortSelect<T extends string>({
   value,
   options,
   onChange,
+  className,
 }: {
   value: T
   options: { id: T; label: string }[]
   onChange: (v: T) => void
+  className?: string
 }) {
   return (
-    <label className="relative inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-900 px-2.5 text-xs text-zinc-300 active:bg-zinc-800">
+    <label
+      className={cn(
+        'relative inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-zinc-900 px-2.5 text-xs text-zinc-300 active:bg-zinc-800',
+        className,
+      )}
+    >
       <ArrowDownUp className="size-3.5 text-zinc-500" />
       {options.find((o) => o.id === value)?.label}
       <ChevronDown className="size-3.5 text-zinc-500" />

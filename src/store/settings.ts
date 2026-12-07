@@ -6,6 +6,7 @@ export type Player = 'browser' | 'vlc' | 'infuse' | 'outplayer' | 'mx' | 'nplaye
 export type LibrarySort = 'added' | 'name' | 'size'
 export type LibraryFilter = 'all' | 'downloaded' | 'active' | 'error'
 export type StreamSort = 'quality' | 'seeders' | 'size'
+export type ExploreSort = 'default' | 'name' | 'rating' | 'year'
 
 export interface CastRecord {
   hash: string
@@ -44,6 +45,8 @@ interface SettingsState {
   streamSort: StreamSort
   /** Última vista de Explorar (tipo, listado y género), para volver a ella al entrar. */
   exploreTo: string
+  /** Orden de los resultados de Explorar (se recuerda). */
+  exploreSort: ExploreSort
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -70,6 +73,7 @@ export const useSettings = create<SettingsState>()(
       streamQuality: null,
       streamSort: 'quality',
       exploreTo: '/explore/movie/top',
+      exploreSort: 'default',
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),

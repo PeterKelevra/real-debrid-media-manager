@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { useNavigate } from 'react-router'
 import {
   Search,
   X,
@@ -26,6 +26,7 @@ import {
   StatusBadge,
   TopBar,
 } from '../components/ui'
+import { SwipeRow } from '../components/SwipeRow'
 
 const FILTERS: { id: LibraryFilter; label: string }[] = [
   { id: 'all', label: 'Todos' },
@@ -187,6 +188,7 @@ export default function LibraryPage() {
                   checked={selected.has(t.id)}
                   casted={castedHashes.has(t.hash.toLowerCase())}
                   onToggle={() => toggle(t.id)}
+                  onDelete={(onError) => del.mutate([t.id], { onError })}
                 />
               ))}
             </ul>
@@ -257,6 +259,7 @@ function TorrentRow({
   selecting,
   checked,
   onToggle,
+  onDelete,
   casted,
 }: {
   casted: boolean
@@ -264,7 +267,10 @@ function TorrentRow({
   selecting: boolean
   checked: boolean
   onToggle: () => void
+  /** Borra este torrent (deslizar); si falla, llama a onError para devolver la fila. */
+  onDelete: (onError: () => void) => void
 }) {
+  const navigate = useNavigate()
   const active = isActiveStatus(t.status)
   const content = (
     <>
@@ -296,17 +302,17 @@ function TorrentRow({
   )
 
   const cls = 'flex w-full gap-3 px-4 py-3 text-left active:bg-zinc-900'
-  return (
-    <li>
-      {selecting ? (
+  if (selecting)
+    return (
+      <li>
         <button onClick={onToggle} className={cls}>
           {content}
         </button>
-      ) : (
-        <Link to={`/torrent/${t.id}`} className={cls}>
-          {content}
-        </Link>
-      )}
-    </li>
+      </li>
+    )
+  return (
+    <SwipeRow onOpen={() => navigate(`/torrent/${t.id}`)} onDelete={onDelete}>
+      {content}
+    </SwipeRow>
   )
 }

@@ -8,11 +8,12 @@ import {
   genresFor,
   type CatalogId,
   type MediaType,
+  type MetaPreview,
 } from '../api/catalog'
 import { useCatalogInfinite, useCatalogSearch } from '../hooks/rd'
-import { useSettings } from '../store/settings'
+import { useSettings, type ExploreSort } from '../store/settings'
 import { PosterGrid } from '../components/Posters'
-import { CenterSpinner, EmptyState, ErrorBox, Select, Spinner, TopBar } from '../components/ui'
+import { CenterSpinner, EmptyState, ErrorBox, Select, SortSelect, Spinner, TopBar } from '../components/ui'
 
 const TYPES: { id: MediaType; label: string }[] = [
   { id: 'movie', label: 'Películas' },
@@ -20,6 +21,23 @@ const TYPES: { id: MediaType; label: string }[] = [
 ]
 
 const isCatalog = (c?: string): c is CatalogId => !!c && c in CATALOGS
+
+const SORTS: { id: ExploreSort; label: string }[] = [
+  { id: 'default', label: 'Relevancia' },
+  { id: 'name', label: 'Nombre A-Z' },
+  { id: 'rating', label: 'Valoración' },
+  { id: 'year', label: 'Año (nuevos)' },
+]
+
+/** Ordena títulos ya cargados. 'default' mantiene el orden del listado. */
+function sortItems(items: MetaPreview[], sort: ExploreSort): MetaPreview[] {
+  if (sort === 'default') return items
+  const arr = [...items]
+  if (sort === 'name') return arr.sort((a, b) => a.name.localeCompare(b.name, 'es'))
+  if (sort === 'rating') return arr.sort((a, b) => (parseFloat(b.imdbRating ?? '') || 0) - (parseFloat(a.imdbRating ?? '') || 0))
+  const year = (m: MetaPreview) => parseInt(m.releaseInfo ?? '', 10) || 0
+  return arr.sort((a, b) => year(b) - year(a))
+}
 
 /** Selector Películas / Series compacto, con icono, para la cabecera. */
 function TypeSelect({ value, onChange }: { value: MediaType; onChange: (t: MediaType) => void }) {
@@ -51,6 +69,7 @@ export default function ExplorePage() {
   const [params, setParams] = useSearchParams()
   const navigate = useNavigate()
   const update = useSettings((s) => s.update)
+  const sort = useSettings((s) => s.exploreSort)
   const type: MediaType = rawType === 'series' ? 'series' : 'movie'
   const catalog: CatalogId = isCatalog(rawCatalog) ? rawCatalog : 'top'
   const years = catalogYears()
@@ -172,8 +191,8 @@ export default function ExplorePage() {
             <RotateCcw className="size-4" />
           </button>
         </div>
-        <div className="px-4 pb-3">
-          <div className="flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-3">
+        <div className="flex items-center gap-2 px-4 pb-3">
+          <div className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-zinc-900 px-3">
             <Search className="size-4 shrink-0 text-zinc-500" />
             <input
               value={input}
@@ -191,6 +210,12 @@ export default function ExplorePage() {
               </button>
             ) : null}
           </div>
+          <SortSelect
+            value={sort}
+            options={SORTS}
+            onChange={(v) => update({ exploreSort: v })}
+            className="h-11 rounded-xl px-3 text-sm"
+          />
         </div>
       </TopBar>
 
@@ -205,7 +230,7 @@ export default function ExplorePage() {
           </EmptyState>
         ) : (
           <div className="pt-3">
-            <PosterGrid items={results} showType={false} />
+            <PosterGrid items={sortItems(results, sort)} showType={false} />
           </div>
         )
       ) : (
@@ -221,7 +246,7 @@ export default function ExplorePage() {
             <EmptyState icon={<Compass className="size-12" />} title="No hay títulos en este listado" />
           ) : (
             <div className="pt-3">
-              <PosterGrid items={unique} showType={false} />
+              <PosterGrid items={sortItems(unique, sort)} showType={false} />
             </div>
           )}
           <div ref={sentinel} className="flex h-16 items-center justify-center">
