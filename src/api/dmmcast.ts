@@ -90,6 +90,8 @@ export interface DmmCastLink {
   url: string
   link: string
   size?: number
+  /** Fecha ISO de la última vez que se actualizó el cast en DMM. */
+  updatedAt?: string
 }
 
 /**

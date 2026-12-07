@@ -15,6 +15,7 @@ async function castInfo(info: RdTorrentInfo, imdbId?: string, title?: string): P
   const res = await castLibraryTorrent(info.id, info.hash, imdbId)
   if (res.status === 'need_imdb_id') return { kind: 'need_imdb', info }
   const paths = info.files.filter((f) => f.selected).map((f) => f.path)
+  const onlyFile = paths.length === 1 ? paths[0].split('/').pop() : undefined
   const record: CastRecord = {
     hash: info.hash.toLowerCase(),
     imdbId: res.imdbId,
@@ -22,6 +23,8 @@ async function castInfo(info: RdTorrentInfo, imdbId?: string, title?: string): P
     keys: res.mediaType === 'movie' ? [res.imdbId] : guessCastKeys(res.imdbId, paths, res),
     stremioUrl: res.redirectUrl,
     at: new Date().toISOString(),
+    size: info.bytes,
+    file: onlyFile,
   }
   useSettings.getState().addCast(record)
   return { kind: 'done', record }
@@ -87,17 +90,23 @@ export async function syncCastsFromDmm(): Promise<number> {
     const imdbId = l.imdbId.split(':')[0]
     const id = `${hash}|${imdbId}`
     const prev = local.find((c) => c.hash === hash && c.imdbId === imdbId)
+    // DMM no devuelve un enlace de Stremio: solo conservamos el que ya tuviéramos.
+    // `size` viene en MB y `url` es el nombre del archivo.
     const rec = groups.get(id) ?? {
       hash,
       imdbId,
       title: prev?.title ?? imdbId,
       keys: [],
-      stremioUrl: prev?.stremioUrl ?? l.url,
-      at: prev?.at ?? new Date().toISOString(),
+      stremioUrl: prev?.stremioUrl ?? '',
+      at: prev?.at ?? l.updatedAt ?? new Date().toISOString(),
+      size: prev?.size ?? (l.size ? l.size * 1024 * 1024 : undefined),
+      file: prev?.file ?? l.url.replace(/^\//, ''),
     }
     if (!rec.keys.includes(l.imdbId)) rec.keys.push(l.imdbId)
     groups.set(id, rec)
   }
+  // Con varios episodios, un solo nombre de archivo no identifica el cast
+  for (const rec of groups.values()) if (rec.keys.length > 1) rec.file = undefined
   const next = [...groups.values()]
   useSettings.getState().update({ castHistory: next })
   return next.length

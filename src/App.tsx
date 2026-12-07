@@ -11,6 +11,7 @@ import DownloadsPage from './pages/DownloadsPage'
 import AccountPage from './pages/AccountPage'
 import PlayPage from './pages/PlayPage'
 import ExplorePage from './pages/ExplorePage'
+import CastPage from './pages/CastPage'
 
 /** Entrar en Explorar lleva a la última vista usada (tipo, listado y género). */
 function ExploreEntry() {
@@ -34,6 +35,7 @@ export default function App() {
             <Route path="title/:type/:id" element={<TitlePage />} />
             <Route path="downloads" element={<DownloadsPage />} />
             <Route path="account" element={<AccountPage />} />
+            <Route path="cast" element={<CastPage />} />
             <Route path="play" element={<PlayPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

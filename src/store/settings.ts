@@ -15,6 +15,10 @@ export interface CastRecord {
   keys: string[]
   stremioUrl: string
   at: string
+  /** Tamaño en bytes (torrent al enviar, o el que devuelve DMM al sincronizar). */
+  size?: number
+  /** Nombre del archivo enviado (película o episodio único), para diferenciar casts. */
+  file?: string
 }
 
 export const DEFAULT_TORRENTIO_URL = 'https://torrentio.strem.fun'
