@@ -106,7 +106,7 @@ export default function AccountPage() {
             checked={s.instantOnly}
             onChange={(v) => s.update({ instantOnly: v })}
             label="Solo instantáneos"
-            hint="Si el torrent no está ya en caché de Real-Debrid, se borra automáticamente."
+            hint="Solo se quedan los torrents que Real-Debrid ya tiene descargados (caché). Los demás se borran al añadirlos."
           />
         </Group>
 
