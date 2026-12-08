@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ChevronDown, Compass, Film, RotateCcw, Search, Tv, X } from 'lucide-react'
+import { ChevronDown, Compass, Film, FilterX, Search, Tv, X } from 'lucide-react'
 import {
   CATALOGS,
   GENRE_LABEL,
@@ -173,7 +173,7 @@ export default function ExplorePage() {
             aria-label="Restablecer filtros"
             className="flex size-11 items-center justify-center rounded-xl border border-white/10 bg-zinc-900 text-emerald-400 active:bg-zinc-800 disabled:text-zinc-600 disabled:opacity-60"
           >
-            <RotateCcw className="size-4" />
+            <FilterX className="size-4" />
           </button>
         </div>
         <div className="px-4 pb-3">
