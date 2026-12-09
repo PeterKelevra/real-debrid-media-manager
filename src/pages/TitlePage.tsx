@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, Ban } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
 import { magnetFromHash, type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
@@ -242,9 +242,12 @@ function Streams({
     )
   const words = useMemo(() => text.toLowerCase().split(/\s+/).filter(Boolean), [text])
 
+  const blocked = useSettings((s) => s.blockedHashes)
+  const hideBlocked = useSettings((s) => s.hideBlocked)
   const list = useMemo(() => {
     const out = (data ?? []).filter((r) => {
       if (quality && r.quality !== quality) return false
+      if (hideBlocked && blocked.includes(r.hash.toLowerCase())) return false
       if (!words.length) return true
       const hay = `${r.title} ${r.filename ?? ''} ${r.source} ${r.languages}`.toLowerCase()
       return words.every((w) => hay.includes(w))
@@ -257,7 +260,7 @@ function Streams({
           : Number(b.cachedHint) - Number(a.cachedHint) || b.qualityRank - a.qualityRank || b.seeders - a.seeders,
     )
     return out
-  }, [data, quality, sort, words])
+  }, [data, quality, sort, words, blocked, hideBlocked])
 
   const pendingHash = add.isPending ? add.variables?.hash : undefined
   const castingHash = cast.isPending ? cast.variables?.hash : undefined
@@ -332,9 +335,19 @@ function Streams({
           {list.map((r) => {
             const inLib = library.get(r.hash)
             const loading = pendingHash === r.hash
+            const isBlocked = blocked.includes(r.hash.toLowerCase())
             return (
-              <li key={r.hash} className="rounded-2xl bg-zinc-900 p-3">
-                <button onClick={() => setPicked(r)} className="block w-full text-left">
+              <li key={r.hash} className="relative rounded-2xl bg-zinc-900 p-3">
+                {isBlocked ? (
+                  <span
+                    title="Bloqueado por RD"
+                    aria-label="Bloqueado por RD"
+                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-lg bg-red-500/15 text-red-400"
+                  >
+                    <Ban className="size-4" />
+                  </span>
+                ) : null}
+                <button onClick={() => setPicked(r)} className="block w-full pr-6 text-left">
                   {r.cachedHint ? (
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     {r.cachedHint ? (
@@ -395,7 +408,7 @@ function Streams({
                         onClick={() => setToDelete(inLib)}
                       />
                     </>
-                  ) : (
+                  ) : isBlocked ? null : (
                     <CardAction
                       tone="green"
                       solid

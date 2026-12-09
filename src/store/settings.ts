@@ -44,6 +44,10 @@ interface SettingsState {
   streamSort: StreamSort
   /** Última vista de Explorar (tipo, listado y género), para volver a ella al entrar. */
   exploreTo: string
+  /** Hashes con error en Real-Debrid (bloqueados por derechos de autor o que no se pueden procesar). */
+  blockedHashes: string[]
+  /** Ocultar en los resultados los torrents con error (blockedHashes). */
+  hideBlocked: boolean
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -70,6 +74,8 @@ export const useSettings = create<SettingsState>()(
       streamQuality: null,
       streamSort: 'quality',
       exploreTo: '/explore/movie/top',
+      blockedHashes: [],
+      hideBlocked: false,
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),

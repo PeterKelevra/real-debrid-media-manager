@@ -108,6 +108,20 @@ export default function AccountPage() {
             label="Solo instantáneos"
             hint="Solo se quedan los torrents que Real-Debrid ya tiene descargados (caché). Los demás se borran al añadirlos."
           />
+          <Toggle
+            checked={s.hideBlocked}
+            onChange={(v) => s.update({ hideBlocked: v })}
+            label="Ocultar enlaces con error"
+            hint="Oculta en los resultados los torrents que RD bloqueó (derechos de autor) o no pudo procesar."
+          />
+          {s.blockedHashes.length ? (
+            <p className="text-xs text-zinc-500">
+              {s.blockedHashes.length} torrents marcados con error.{' '}
+              <button onClick={() => s.update({ blockedHashes: [] })} className="text-emerald-400">
+                Borrar lista
+              </button>
+            </p>
+          ) : null}
         </Group>
 
         <Group title="DMM Cast (Stremio)">

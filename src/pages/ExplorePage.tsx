@@ -63,7 +63,16 @@ export default function ExplorePage() {
 
   // Búsqueda por título en todo el catálogo del tipo actual (mín. 3 caracteres)
   const text = params.get('q') ?? ''
-  // Al cambiar tipo, listado, género, orden o búsqueda, la lista vuelve arriba
+  // Se recuerda la última vista (tipo, listado, género y búsqueda) para volver a ella
+  useEffect(() => {
+    const sp = new URLSearchParams()
+    if (genre) sp.set('genre', genre)
+    if (text) sp.set('q', text)
+    const qs = sp.toString()
+    update({ exploreTo: `/explore/${type}/${catalog}${qs ? `?${qs}` : ''}` })
+  }, [type, catalog, genre, text, update])
+
+  // Al cambiar tipo, listado, género o búsqueda, la lista vuelve arriba
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [type, catalog, genre, text])
@@ -115,18 +124,12 @@ export default function ExplorePage() {
     if (g) sp.set('genre', g)
     if (text) sp.set('q', text)
     const qs = sp.toString()
-    // Se recuerda tipo, listado y género (no el texto buscado)
-    const saved = new URLSearchParams()
-    if (g) saved.set('genre', g)
-    const savedQs = saved.toString()
-    update({ exploreTo: `/explore/${t}/${c}${savedQs ? `?${savedQs}` : ''}` })
     navigate(`/explore/${t}/${c}${qs ? `?${qs}` : ''}`, { replace: true })
   }
 
   const isDefault = type === 'movie' && catalog === 'top' && !genre && !input
   const reset = () => {
     setInput('')
-    update({ exploreTo: '/explore/movie/top' })
     navigate('/explore/movie/top', { replace: true })
   }
 

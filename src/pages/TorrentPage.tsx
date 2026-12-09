@@ -120,7 +120,19 @@ export default function TorrentPage() {
 
   return (
     <>
-      <TopBar back title="Torrent" />
+      <TopBar
+        back
+        title="Torrent"
+        right={
+          <button
+            onClick={() => setConfirmDelete(true)}
+            className="flex size-11 items-center justify-center rounded-full text-red-400 active:bg-zinc-800"
+            aria-label="Borrar torrent"
+          >
+            <Trash2 className="size-5" />
+          </button>
+        }
+      />
 
       <section className="px-4 pt-4 pb-2">
         <h2 className="text-lg leading-snug font-semibold break-all">{info.filename}</h2>
@@ -190,9 +202,6 @@ export default function TorrentPage() {
             <Copy className="size-4" /> Copiar hash
           </Button>
         </div>
-        <Button variant="danger" className="md:col-span-2" onClick={() => setConfirmDelete(true)}>
-          <Trash2 className="size-4" /> Borrar torrent
-        </Button>
       </div>
 
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
