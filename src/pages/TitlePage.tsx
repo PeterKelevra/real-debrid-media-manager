@@ -7,10 +7,12 @@ import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } 
 import { toast } from '../store/toast'
 import { useSettings, type StreamSort } from '../store/settings'
 import { useCastHash } from '../hooks/cast'
+import { isRdBlockedName } from '../api/sources'
 import { copyText, cn } from '../lib/utils'
 import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
 
 type SortKey = StreamSort
+/** Resultado que RD suele bloquear: nombre típico de bloqueo y sin caché en RD. */
 const SORT_LABEL: Record<SortKey, string> = { quality: 'Calidad', seeders: 'Seeds', size: 'Tamaño' }
 const QUALITIES = ['4K', '1080p', '720p', 'SD', '?']
 
@@ -201,6 +203,8 @@ function Streams({
   title: string
 }) {
   const { data, isPending, error, refetch } = useStreams(type, streamId)
+  // Bloqueado = nombre típico de bloqueo y sin marca de caché del addon
+  const rdBlocked = (r: { cachedHint: boolean; title: string }) => !r.cachedHint && isRdBlockedName(r.title)
   const library = useLibraryHashes()
   const add = useAddHash()
   const cast = useCastHash()
@@ -242,12 +246,13 @@ function Streams({
     )
   const words = useMemo(() => text.toLowerCase().split(/\s+/).filter(Boolean), [text])
 
-  const blocked = useSettings((s) => s.blockedHashes)
-  const hideBlocked = useSettings((s) => s.hideBlocked)
+  const hideRdNames = useSettings((s) => s.hideRdNames)
+  // Con el flag activo, los bloqueados no cuentan ni se muestran
+  const shown = useMemo(() => (data ?? []).filter((r) => !(hideRdNames && rdBlocked(r))), [data, hideRdNames])
+  const blockedCount = useMemo(() => (data ?? []).filter(rdBlocked).length, [data])
   const list = useMemo(() => {
-    const out = (data ?? []).filter((r) => {
+    const out = shown.filter((r) => {
       if (quality && r.quality !== quality) return false
-      if (hideBlocked && blocked.includes(r.hash.toLowerCase())) return false
       if (!words.length) return true
       const hay = `${r.title} ${r.filename ?? ''} ${r.source} ${r.languages}`.toLowerCase()
       return words.every((w) => hay.includes(w))
@@ -260,7 +265,7 @@ function Streams({
           : Number(b.cachedHint) - Number(a.cachedHint) || b.qualityRank - a.qualityRank || b.seeders - a.seeders,
     )
     return out
-  }, [data, quality, sort, words, blocked, hideBlocked])
+  }, [shown, quality, sort, words])
 
   const pendingHash = add.isPending ? add.variables?.hash : undefined
   const castingHash = cast.isPending ? cast.variables?.hash : undefined
@@ -274,7 +279,13 @@ function Streams({
           Torrents{' '}
           {data ? (
             <span className="text-zinc-600">
-              ({list.length !== data.length ? `${list.length} de ${data.length}` : list.length})
+              ({list.length !== shown.length ? `${list.length} de ${shown.length}` : list.length})
+            </span>
+          ) : null}
+          {data && !hideRdNames && blockedCount > 0 ? (
+            <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle text-red-400">
+              <Ban className="size-3.5" />
+              {blockedCount}
             </span>
           ) : null}
         </h3>
@@ -335,10 +346,9 @@ function Streams({
           {list.map((r) => {
             const inLib = library.get(r.hash)
             const loading = pendingHash === r.hash
-            const isBlocked = blocked.includes(r.hash.toLowerCase())
             return (
               <li key={r.hash} className="relative rounded-2xl bg-zinc-900 p-3">
-                {isBlocked ? (
+                {!hideRdNames && rdBlocked(r) ? (
                   <span
                     title="Bloqueado por RD"
                     aria-label="Bloqueado por RD"
@@ -347,7 +357,7 @@ function Streams({
                     <Ban className="size-4" />
                   </span>
                 ) : null}
-                <button onClick={() => setPicked(r)} className="block w-full pr-6 text-left">
+                <button onClick={() => setPicked(r)} className={`block w-full text-left ${!hideRdNames && rdBlocked(r) ? 'pr-6' : ''}`}>
                   {r.cachedHint ? (
                   <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
                     {r.cachedHint ? (
@@ -408,7 +418,7 @@ function Streams({
                         onClick={() => setToDelete(inLib)}
                       />
                     </>
-                  ) : isBlocked ? null : (
+                  ) : (
                     <CardAction
                       tone="green"
                       solid

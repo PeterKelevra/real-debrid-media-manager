@@ -1,10 +1,8 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOut, Crown, ExternalLink, RotateCcw } from 'lucide-react'
+import { LogOut, Crown, ExternalLink } from 'lucide-react'
 import { useUser, useTorrents } from '../hooks/rd'
-import { normalizeAddonUrl } from '../api/catalog'
-import { DEFAULT_TORRENTIO_URL, useSettings, type FileSelection, type Player } from '../store/settings'
-import { toast } from '../store/toast'
+import { useSettings, type FileSelection, type Player } from '../store/settings'
 import { formatBytes, formatDate, cn } from '../lib/utils'
 import { Button, ErrorBox, Select, Sheet, Spinner, TopBar } from '../components/ui'
 import { CastSection } from '../components/CastSection'
@@ -24,23 +22,10 @@ export default function AccountPage() {
   const torrents = useTorrents()
   const s = useSettings()
   const qc = useQueryClient()
-  const [addonUrl, setAddonUrl] = useState(s.torrentioUrl)
   const [confirmLogout, setConfirmLogout] = useState(false)
 
   const days = user.data ? Math.floor(user.data.premium / 86400) : 0
   const librarySize = (torrents.data ?? []).reduce((acc, t) => acc + t.bytes, 0)
-
-  function saveAddon() {
-    const url = normalizeAddonUrl(addonUrl)
-    try {
-      new URL(url)
-    } catch {
-      return toast.error('URL no válida')
-    }
-    s.update({ torrentioUrl: url })
-    setAddonUrl(url)
-    toast.success('Fuente de búsqueda guardada')
-  }
 
   function logout() {
     s.logout()
@@ -109,19 +94,11 @@ export default function AccountPage() {
             hint="Solo se quedan los torrents que Real-Debrid ya tiene descargados (caché). Los demás se borran al añadirlos."
           />
           <Toggle
-            checked={s.hideBlocked}
-            onChange={(v) => s.update({ hideBlocked: v })}
-            label="Ocultar enlaces con error"
-            hint="Oculta en los resultados los torrents que RD bloqueó (derechos de autor) o no pudo procesar."
+            checked={s.hideRdNames}
+            onChange={(v) => s.update({ hideRdNames: v })}
+            label="Ocultar nombres bloqueados por RD"
+            hint="Oculta los resultados con nombre WEB-DL o rip que no están en caché de Real-Debrid (como DMM)."
           />
-          {s.blockedHashes.length ? (
-            <p className="text-xs text-zinc-500">
-              {s.blockedHashes.length} torrents marcados con error.{' '}
-              <button onClick={() => s.update({ blockedHashes: [] })} className="text-emerald-400">
-                Borrar lista
-              </button>
-            </p>
-          ) : null}
         </Group>
 
         <Group title="DMM Cast (Stremio)">
@@ -143,36 +120,6 @@ export default function AccountPage() {
             options={PLAYERS.map((p) => ({ value: p.id, label: p.label }))}
             onChange={(v) => s.update({ player: v })}
           />
-        </Group>
-
-        <Group title="Fuente de búsqueda de torrents">
-          <p className="text-xs text-zinc-500">
-            URL de un addon de Stremio compatible con Torrentio. Puedes pegar una URL configurada en torrentio.strem.fun
-            (proveedores, idiomas…). Si incluyes tu clave de RD en Torrentio verás qué está en caché (⚡), pero se
-            compartirá con ese servicio.
-          </p>
-          <input
-            value={addonUrl}
-            onChange={(e) => setAddonUrl(e.target.value)}
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            className="h-11 w-full rounded-xl border border-white/10 bg-zinc-950 px-3 text-sm outline-none focus:border-emerald-500/60"
-          />
-          <div className="flex gap-2">
-            <Button
-              className="flex-1"
-              onClick={() => {
-                setAddonUrl(DEFAULT_TORRENTIO_URL)
-                s.update({ torrentioUrl: DEFAULT_TORRENTIO_URL })
-              }}
-            >
-              <RotateCcw className="size-4" /> Por defecto
-            </Button>
-            <Button variant="primary" className="flex-1" onClick={saveAddon} disabled={addonUrl === s.torrentioUrl}>
-              Guardar
-            </Button>
-          </div>
         </Group>
 
         <Group title="Conexión con Real-Debrid">

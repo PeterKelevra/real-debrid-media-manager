@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { rd, magnetFromHash, RdError, type RdTorrent, type RdTorrentInfo } from '../api/realdebrid'
-import { getCatalog, getMeta, getStreams, searchCatalog, type CatalogId, type MediaType } from '../api/catalog'
+import { rd, magnetFromHash, type RdTorrent, type RdTorrentInfo } from '../api/realdebrid'
+import { getCatalog, getMeta, searchCatalog, type CatalogId, type MediaType } from '../api/catalog'
+import { fetchAllStreams, getMediafusionId } from '../api/sources'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
 import { isActiveStatus, pickFiles, sleep } from '../lib/utils'
@@ -20,23 +21,10 @@ export const qk = {
 
 export const useUser = () => useQuery({ queryKey: qk.user, queryFn: () => rd.user(), staleTime: 5 * 60_000 })
 
-/** Quita de los marcados con error los hashes que ya están descargados en la biblioteca (siguen reproduciéndose). */
-function unmarkWorking(list: RdTorrent[]) {
-  const { blockedHashes, update } = useSettings.getState()
-  if (!blockedHashes.length) return
-  const working = new Set(list.filter((t) => t.status === 'downloaded').map((t) => t.hash.toLowerCase()))
-  const next = blockedHashes.filter((h) => !working.has(h))
-  if (next.length !== blockedHashes.length) update({ blockedHashes: next })
-}
-
 export const useTorrents = () =>
   useQuery({
     queryKey: qk.torrents,
-    queryFn: async () => {
-      const list = await rd.torrents()
-      unmarkWorking(list)
-      return list
-    },
+    queryFn: rd.torrents,
     staleTime: 30_000,
     // Refresco automático mientras haya algo descargándose
     refetchInterval: (q) => (q.state.data?.some((t) => isActiveStatus(t.status)) ? 5_000 : false),
@@ -79,10 +67,21 @@ export const useMeta = (type: MediaType, id: string) =>
   useQuery({ queryKey: qk.meta(type, id), queryFn: () => getMeta(type, id), staleTime: 60 * 60_000 })
 
 export const useStreams = (type: MediaType, id: string | null) => {
-  const base = useSettings((s) => s.torrentioUrl)
+  const token = useSettings((s) => s.token)
   return useQuery({
-    queryKey: qk.streams(base, type, id ?? ''),
-    queryFn: () => getStreams(base, type, id!),
+    queryKey: qk.streams('all', type, id ?? ''),
+    queryFn: async () => {
+      let mediafusionId = useSettings.getState().mediafusionId
+      if (!mediafusionId) {
+        try {
+          mediafusionId = await getMediafusionId()
+          useSettings.getState().update({ mediafusionId })
+        } catch {
+          mediafusionId = ''
+        }
+      }
+      return fetchAllStreams(type, id!, { token, mediafusionId: mediafusionId || null })
+    },
     enabled: !!id,
     staleTime: 15 * 60_000,
   })
@@ -122,29 +121,7 @@ interface AddOptions {
   fileIds?: number[]
 }
 
-/** Guarda un hash bloqueado por RD (error 35, derechos de autor) para no volver a intentarlo. */
-function markBlocked(hash: string) {
-  const { blockedHashes, update } = useSettings.getState()
-  if (!blockedHashes.includes(hash)) update({ blockedHashes: [...blockedHashes, hash] })
-}
-
-const FAILED_STATUSES = ['magnet_error', 'error', 'virus', 'dead']
-
 export async function addAndSelect(magnet: string, opts: AddOptions = {}): Promise<RdTorrentInfo> {
-  const hash = magnet.match(/btih:([a-f0-9]{40})/i)?.[1]?.toLowerCase()
-  try {
-    const info = await addAndSelectInner(magnet, opts)
-    // Torrents que RD no puede procesar (muertos, con virus, magnet inválido…) se marcan con error
-    if (FAILED_STATUSES.includes(info.status)) markBlocked(info.hash.toLowerCase())
-    return info
-  } catch (e) {
-    // Bloqueo por derechos de autor (código 35)
-    if (e instanceof RdError && e.code === 35 && hash) markBlocked(hash)
-    throw e
-  }
-}
-
-async function addAndSelectInner(magnet: string, opts: AddOptions): Promise<RdTorrentInfo> {
   const { fileSelection, instantOnly } = useSettings.getState()
   const { id } = await rd.addMagnet(magnet)
   const info = await waitForFiles(id)

@@ -21,12 +21,8 @@ export interface CastRecord {
   file?: string
 }
 
-export const DEFAULT_TORRENTIO_URL = 'https://torrentio.strem.fun'
-
 interface SettingsState {
   token: string | null
-  /** Base URL de un addon de Stremio compatible (Torrentio por defecto). */
-  torrentioUrl: string
   fileSelection: FileSelection
   /** Si tras añadir el torrent no está cacheado en RD, se borra automáticamente. */
   instantOnly: boolean
@@ -44,10 +40,10 @@ interface SettingsState {
   streamSort: StreamSort
   /** Última vista de Explorar (tipo, listado y género), para volver a ella al entrar. */
   exploreTo: string
-  /** Hashes con error en Real-Debrid (bloqueados por derechos de autor o que no se pueden procesar). */
-  blockedHashes: string[]
-  /** Ocultar en los resultados los torrents con error (blockedHashes). */
-  hideBlocked: boolean
+  /** Id de configuración de MediaFusion (se obtiene una vez). */
+  mediafusionId: string
+  /** Ocultar resultados cuyo nombre RD suele bloquear y que no están en caché (regla de DMM). */
+  hideRdNames: boolean
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -61,7 +57,6 @@ export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
       token: null,
-      torrentioUrl: DEFAULT_TORRENTIO_URL,
       fileSelection: 'videos',
       instantOnly: false,
       player: 'browser',
@@ -74,8 +69,8 @@ export const useSettings = create<SettingsState>()(
       streamQuality: null,
       streamSort: 'quality',
       exploreTo: '/explore/movie/top',
-      blockedHashes: [],
-      hideBlocked: false,
+      mediafusionId: '',
+      hideRdNames: true,
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),
@@ -94,7 +89,12 @@ export const useSettings = create<SettingsState>()(
         set((s) => ({ castHistory: s.castHistory.filter((x) => !(x.hash === hash && x.imdbId === imdbId)) })),
       logout: () => set({ token: null, castHistory: [] }),
     }),
-    { name: 'rdmm-settings', version: 1 },
+    {
+      name: 'rdmm-settings',
+      version: 2,
+      // v2: ocultar nombres bloqueados por RD pasa a estar activo por defecto
+      migrate: (state, version) => (version < 2 ? { ...(state as object), hideRdNames: true } : state) as SettingsState,
+    },
   ),
 )
 
