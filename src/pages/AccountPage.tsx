@@ -93,12 +93,6 @@ export default function AccountPage() {
             label="Solo instantáneos"
             hint="Solo se quedan los torrents que Real-Debrid ya tiene descargados (caché). Los demás se borran al añadirlos."
           />
-          <Toggle
-            checked={s.hideRdNames}
-            onChange={(v) => s.update({ hideRdNames: v })}
-            label="Ocultar nombres bloqueados por RD"
-            hint="Oculta los resultados con nombre WEB-DL o rip que no están en caché de Real-Debrid (como DMM)."
-          />
         </Group>
 
         <Group title="DMM Cast (Stremio)">

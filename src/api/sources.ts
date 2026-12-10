@@ -146,10 +146,6 @@ export async function getMediafusionId(): Promise<string> {
   return json.encrypted_str
 }
 
-/** Títulos de release que Real-Debrid suele bloquear (regla de DMM: WEB-DL, rips web/bd/hd/dvd, hdtv…). */
-const RD_BLOCKED_NAME = [/WEB-DL|WEB\.(?:x264|H264)/, /(?:web|bd|hd|dvd)rip|bluray\.x264|p\.bluray\.dts|hdtv\.(?:x264|xvid)/i]
-export const isRdBlockedName = (title: string) => RD_BLOCKED_NAME.some((re) => re.test(title))
-
 /** Consulta todas las fuentes y devuelve los resultados unidos (sin duplicados por hash). */
 export async function fetchAllStreams(
   type: MediaType,

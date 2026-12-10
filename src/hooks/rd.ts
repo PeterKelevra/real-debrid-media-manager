@@ -186,7 +186,12 @@ export function useDeleteTorrents() {
       if (ctx?.prev) qc.setQueryData(qk.torrents, ctx.prev)
       toast.error((e as Error).message)
     },
-    onSuccess: (ids) => toast.success(ids.length === 1 ? 'Torrent eliminado' : `${ids.length} torrents eliminados`),
+    onSuccess: (ids) => {
+      // Quita las cachés de esos torrents: si no, la reproducción reutiliza un id que ya no existe
+      for (const id of ids) qc.removeQueries({ queryKey: qk.torrent(id) })
+      qc.removeQueries({ queryKey: ['play'] })
+      toast.success(ids.length === 1 ? 'Torrent eliminado' : `${ids.length} torrents eliminados`)
+    },
     onSettled: () => invalidateLibrary(qc),
   })
 }

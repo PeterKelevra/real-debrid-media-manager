@@ -45,7 +45,8 @@ export default function PlayPage() {
       return info.id
     },
     staleTime: Infinity,
-    gcTime: 5 * 60_000,
+    // Sin caché al salir: volver a reproducir debe resolver de nuevo el id (puede haberse borrado)
+    gcTime: 0,
     retry: false,
   })
 

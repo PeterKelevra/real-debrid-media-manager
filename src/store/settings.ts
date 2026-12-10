@@ -42,8 +42,6 @@ interface SettingsState {
   exploreTo: string
   /** Id de configuración de MediaFusion (se obtiene una vez). */
   mediafusionId: string
-  /** Ocultar resultados cuyo nombre RD suele bloquear y que no están en caché (regla de DMM). */
-  hideRdNames: boolean
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -70,7 +68,6 @@ export const useSettings = create<SettingsState>()(
       streamSort: 'quality',
       exploreTo: '/explore/movie/top',
       mediafusionId: '',
-      hideRdNames: true,
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),
@@ -92,8 +89,6 @@ export const useSettings = create<SettingsState>()(
     {
       name: 'rdmm-settings',
       version: 2,
-      // v2: ocultar nombres bloqueados por RD pasa a estar activo por defecto
-      migrate: (state, version) => (version < 2 ? { ...(state as object), hideRdNames: true } : state) as SettingsState,
     },
   ),
 )

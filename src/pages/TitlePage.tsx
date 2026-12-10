@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, Ban } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
 import { magnetFromHash, type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
 import { toast } from '../store/toast'
 import { useSettings, type StreamSort } from '../store/settings'
 import { useCastHash } from '../hooks/cast'
-import { isRdBlockedName } from '../api/sources'
-import { copyText, cn } from '../lib/utils'
+import { copyText, cn, isActiveStatus, STATUS_LABEL } from '../lib/utils'
 import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
 
 type SortKey = StreamSort
@@ -203,8 +202,6 @@ function Streams({
   title: string
 }) {
   const { data, isPending, error, refetch } = useStreams(type, streamId)
-  // Bloqueado = nombre típico de bloqueo y sin marca de caché del addon
-  const rdBlocked = (r: { cachedHint: boolean; title: string }) => !r.cachedHint && isRdBlockedName(r.title)
   const library = useLibraryHashes()
   const add = useAddHash()
   const cast = useCastHash()
@@ -226,7 +223,6 @@ function Streams({
   const [picked, setPicked] = useState<TorrentResult | null>(null)
   const [toDelete, setToDelete] = useState<RdTorrent | null>(null)
   const del = useDeleteTorrents()
-
   const available = useMemo(() => QUALITIES.filter((q) => data?.some((r) => r.quality === q)), [data])
   // Si este título no tiene la calidad guardada, se muestran todas (sin olvidar la preferencia)
   const quality = savedQuality && available.includes(savedQuality) ? savedQuality : null
@@ -246,10 +242,10 @@ function Streams({
     )
   const words = useMemo(() => text.toLowerCase().split(/\s+/).filter(Boolean), [text])
 
-  const hideRdNames = useSettings((s) => s.hideRdNames)
+  const [onlyRd, setOnlyRd] = useState(false)
+  const hasCached = (data ?? []).some((r) => r.cachedHint)
   // Con el flag activo, los bloqueados no cuentan ni se muestran
-  const shown = useMemo(() => (data ?? []).filter((r) => !(hideRdNames && rdBlocked(r))), [data, hideRdNames])
-  const blockedCount = useMemo(() => (data ?? []).filter(rdBlocked).length, [data])
+  const shown = useMemo(() => (data ?? []).filter((r) => !onlyRd || r.cachedHint), [data, onlyRd])
   const list = useMemo(() => {
     const out = shown.filter((r) => {
       if (quality && r.quality !== quality) return false
@@ -275,20 +271,30 @@ function Streams({
   return (
     <section className="pt-3">
       <div className="flex items-center justify-between px-4 pb-2">
-        <h3 className="text-sm font-medium text-zinc-400">
-          Torrents{' '}
-          {data ? (
-            <span className="text-zinc-600">
-              ({list.length !== shown.length ? `${list.length} de ${shown.length}` : list.length})
-            </span>
+        <div className="flex items-center gap-5">
+          {hasCached ? (
+            <button
+              role="switch"
+              aria-checked={onlyRd}
+              aria-label="Mostrar solo los que están en caché de RD"
+              onClick={() => setOnlyRd(!onlyRd)}
+              className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-400"
+            >
+              RD
+              <span className={`relative h-5 w-8 rounded-full transition ${onlyRd ? 'bg-emerald-500' : 'bg-zinc-700'}`}>
+                <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${onlyRd ? 'left-[14px]' : 'left-0.5'}`} />
+              </span>
+            </button>
           ) : null}
-          {data && !hideRdNames && blockedCount > 0 ? (
-            <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle text-red-400">
-              <Ban className="size-3.5" />
-              {blockedCount}
-            </span>
-          ) : null}
-        </h3>
+          <h3 className="text-sm font-medium text-zinc-400">
+            Torrents{' '}
+            {data ? (
+              <span className="text-zinc-600">
+                ({list.length !== shown.length ? `${list.length} de ${shown.length}` : list.length})
+              </span>
+            ) : null}
+          </h3>
+        </div>
         <SortSelect
           value={sort}
           options={(Object.keys(SORT_LABEL) as SortKey[]).map((id) => ({ id, label: SORT_LABEL[id] }))}
@@ -296,7 +302,8 @@ function Streams({
         />
       </div>
       {available.length > 1 ? (
-        <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-3">
+        <div className="flex items-center gap-3 px-4 pb-3">
+          <div className="no-scrollbar flex min-w-0 flex-1 gap-2 overflow-x-auto">
           <Chip active={!quality} onClick={() => setQuality(null)}>
             Todas
           </Chip>
@@ -305,6 +312,7 @@ function Streams({
               {q}
             </Chip>
           ))}
+          </div>
         </div>
       ) : null}
       {data?.length ? (
@@ -348,25 +356,26 @@ function Streams({
             const loading = pendingHash === r.hash
             return (
               <li key={r.hash} className="relative rounded-2xl bg-zinc-900 p-3">
-                {!hideRdNames && rdBlocked(r) ? (
+                {r.cachedHint ? (
                   <span
-                    title="Bloqueado por RD"
-                    aria-label="Bloqueado por RD"
-                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-lg bg-red-500/15 text-red-400"
+                    title="En caché de Real-Debrid"
+                    aria-label="En caché de Real-Debrid"
+                    className={`absolute top-2 ${inLib ? 'right-11' : 'right-2'} flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400`}
                   >
-                    <Ban className="size-4" />
+                    <Zap className="size-4" />
                   </span>
                 ) : null}
-                <button onClick={() => setPicked(r)} className={`block w-full text-left ${!hideRdNames && rdBlocked(r) ? 'pr-6' : ''}`}>
-                  {r.cachedHint ? (
-                  <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-                    {r.cachedHint ? (
-                      <span className="flex items-center gap-0.5 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-400">
-                        <Zap className="size-3" /> RD
-                      </span>
-                    ) : null}
-                  </div>
-                  ) : null}
+                {inLib ? (
+                  <button
+                    onClick={() => setToDelete(inLib)}
+                    aria-label="Borrar torrent"
+                    title="Borrar torrent"
+                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-lg bg-red-500/15 text-red-400 active:bg-red-500/25"
+                  >
+                    <Trash2 className="size-4" />
+                  </button>
+                ) : null}
+                <button onClick={() => setPicked(r)} className={`block w-full text-left ${r.cachedHint && inLib ? 'pr-16' : r.cachedHint || inLib ? 'pr-8' : ''}`}>
                   <p className="line-clamp-3 text-[13px] leading-snug break-all text-zinc-200">{r.title}</p>
                   <div className="mt-1.5 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
                   <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
@@ -386,7 +395,15 @@ function Streams({
                   </p>
                   {inLib || castHashes.has(r.hash) ? (
                     <div className="flex shrink-0 justify-end gap-1.5">
-                      {inLib ? <StatusBadge status={inLib.status} /> : null}
+                      {inLib && inLib.status !== 'downloaded' ? (
+                        isActiveStatus(inLib.status) ? (
+                          <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-400">
+                            {STATUS_LABEL[inLib.status]} {Math.round(inLib.progress)}%
+                          </span>
+                        ) : (
+                          <StatusBadge status={inLib.status} />
+                        )
+                      ) : null}
                       {castHashes.has(r.hash) ? <CastBadge /> : null}
                     </div>
                   ) : null}
@@ -410,12 +427,6 @@ function Streams({
                         icon={<Check className="size-4" />}
                         label="Abrir"
                         onClick={() => navigate(`/torrent/${inLib.id}`)}
-                      />
-                      <CardAction
-                        tone="red"
-                        icon={<Trash2 className="size-4" />}
-                        label="Borrar"
-                        onClick={() => setToDelete(inLib)}
                       />
                     </>
                   ) : (
