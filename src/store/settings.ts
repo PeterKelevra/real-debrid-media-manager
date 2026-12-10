@@ -42,6 +42,10 @@ interface SettingsState {
   exploreTo: string
   /** Id de configuración de MediaFusion (se obtiene una vez). */
   mediafusionId: string
+  /** Hash de torrent -> id de IMDb del título desde el que se reprodujo (para los subtítulos en el detalle). */
+  imdbByHash: Record<string, string>
+  /** Último idioma de subtítulos elegido (código de OpenSubtitles, p. ej. spa). */
+  subtitleLang: string
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -68,6 +72,8 @@ export const useSettings = create<SettingsState>()(
       streamSort: 'quality',
       exploreTo: '/explore/movie/top',
       mediafusionId: '',
+      imdbByHash: {},
+      subtitleLang: '',
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),

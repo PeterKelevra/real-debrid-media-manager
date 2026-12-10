@@ -207,6 +207,13 @@ function Streams({
   const cast = useCastHash()
   const navigate = useNavigate()
   const play = (r: TorrentResult) => {
+    const base = streamId?.split(':')[0]
+    if (base) {
+      const map = { ...useSettings.getState().imdbByHash, [r.hash.toLowerCase()]: base }
+      const keys = Object.keys(map)
+      // Se guardan los últimos 500 para que no crezca sin límite
+      useSettings.getState().update({ imdbByHash: keys.length > 500 ? Object.fromEntries(keys.slice(-500).map((k) => [k, map[k]])) : map })
+    }
     const p = new URLSearchParams({ hash: r.hash, name, imdb: streamId })
     if (isEpisode && r.filename) p.set('f', r.filename)
     navigate(`/play?${p}`)
@@ -375,10 +382,14 @@ function Streams({
                     <Trash2 className="size-4" />
                   </button>
                 ) : null}
-                <button onClick={() => setPicked(r)} className={`block w-full text-left ${r.cachedHint && inLib ? 'pr-16' : r.cachedHint || inLib ? 'pr-8' : ''}`}>
-                  <p className="line-clamp-3 text-[13px] leading-snug break-all text-zinc-200">{r.title}</p>
-                  <div className="mt-1.5 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                <button onClick={() => setPicked(r)} className="block w-full text-left">
+                  <p
+                    className={`line-clamp-3 text-[13px] leading-snug break-words text-zinc-200 ${r.cachedHint && inLib ? 'pr-16' : r.cachedHint || inLib ? 'pr-8' : ''}`}
+                  >
+                    {r.title}
+                  </p>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
                     <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-200">
                       {r.quality}
                     </span>

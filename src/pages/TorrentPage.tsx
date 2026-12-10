@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { rd, magnetFromHash, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
-import { useSettings } from '../store/settings'
+import { useSettings, type CastRecord } from '../store/settings'
 import { useCastTorrent } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
 import { CastBadge } from '../components/ui'
@@ -295,7 +295,13 @@ export default function TorrentPage() {
         </div>
       </Sheet>
 
-      <FileSheet target={fileSheet} onClose={() => setFileSheet(null)} torrentId={info.id} />
+      <FileSheet
+        target={fileSheet}
+        onClose={() => setFileSheet(null)}
+        torrentId={info.id}
+        torrentHash={info.hash}
+        castRecord={castRecord}
+      />
 
       <ImdbPicker
         open={pickImdb}
@@ -309,16 +315,36 @@ export default function TorrentPage() {
 }
 
 /** Hoja de acciones de un archivo: desrestringe el enlace al abrirse para poder usar <a href> (iOS bloquea window.open tras async). */
+/** Id de IMDb (o tt:temporada:episodio) para los subtítulos, si el torrent se envió a cast. */
+function subsIdFor(c: CastRecord | undefined, path?: string): string | undefined {
+  if (!c) return undefined
+  if (!c.keys.some((k) => k.includes(':'))) return c.imdbId
+  const m = path?.match(/s(\d{1,2})[ ._-]?e(\d{1,3})/i) ?? path?.match(/\b(\d{1,2})x(\d{2,3})\b/i)
+  return m ? `${c.imdbId}:${Number(m[1])}:${Number(m[2])}` : undefined
+}
+
+/** Id de subtítulos a partir del id del título (tt123) y el nombre del archivo (SxxEyy). */
+function subsIdFromPick(imdbId: string, path: string): string {
+  const m = path.match(/s(\d{1,2})[ ._-]?e(\d{1,3})/i) ?? path.match(/\b(\d{1,2})x(\d{2,3})\b/i)
+  return m ? `${imdbId}:${Number(m[1])}:${Number(m[2])}` : imdbId
+}
+
 export function FileSheet({
   target,
   onClose,
   torrentId,
+  torrentHash,
+  castRecord,
 }: {
   target: { file?: RdTorrentFile; link: string; title?: string } | null
   onClose: () => void
   torrentId?: string
+  torrentHash?: string
+  castRecord?: CastRecord
 }) {
   const navigate = useNavigate()
+  // Título desde el que se reprodujo este torrent (si se reprodujo desde la ficha de la película)
+  const rememberedImdb = useSettings((s) => (torrentHash ? s.imdbByHash[torrentHash.toLowerCase()] : undefined))
   const player = useSettings((s) => s.player)
   const link = target?.link ?? ''
   const unrestrict = useQuery({
@@ -355,7 +381,12 @@ export function FileSheet({
             <SheetAction
               icon={<Tv className="size-5" />}
               hint="Reproductor integrado (con versión transcodificada)"
-              onClick={() => navigate(`/play?id=${torrentId}&file=${target.file!.id}`)}
+              onClick={() => {
+                const imdb =
+                  subsIdFor(castRecord, target.file!.path) ??
+                  (rememberedImdb ? subsIdFromPick(rememberedImdb, target.file!.path) : undefined)
+                navigate(`/play?id=${torrentId}&file=${target.file!.id}${imdb ? `&imdb=${encodeURIComponent(imdb)}` : ''}`)
+              }}
             >
               Ver aquí
             </SheetAction>

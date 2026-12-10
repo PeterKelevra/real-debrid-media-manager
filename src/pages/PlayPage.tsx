@@ -181,7 +181,9 @@ function VideoPlayer({
 }) {
   const ref = useRef<HTMLVideoElement>(null)
   const subs = useSubtitleList(subsId)
-  const [subLang, setSubLang] = useState('')
+  // Se recuerda el último idioma elegido: al cargar otro torrent se busca ese mismo idioma
+  const subLang = useSettings((s) => s.subtitleLang)
+  const setSubLang = (lang: string) => useSettings.getState().update({ subtitleLang: lang })
   const [subUrl, setSubUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!subLang) return setSubUrl(null)
