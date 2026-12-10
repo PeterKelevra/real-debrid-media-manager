@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Check, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Info, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
 import { magnetFromHash, type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
@@ -411,12 +411,12 @@ function Streams({
                 </button>
                 <div className="mt-3 flex gap-2 border-t border-white/5 pt-3">
                   <CardAction icon={<Play className="size-4" />} label="Ver" onClick={() => play(r)} />
-                  {castEnabled && !castHashes.has(r.hash) ? (
+                  {castEnabled ? (
                     <CardAction
                       tone="violet"
                       icon={castingHash === r.hash ? <Spinner className="size-4 text-violet-300" /> : <Cast className="size-4" />}
                       label="Cast"
-                      disabled={cast.isPending}
+                      disabled={cast.isPending || castHashes.has(r.hash)}
                       onClick={() => doCast(r)}
                     />
                   ) : null}
@@ -424,8 +424,8 @@ function Streams({
                     <>
                       <CardAction
                         tone="green"
-                        icon={<Check className="size-4" />}
-                        label="Abrir"
+                        icon={<Info className="size-4" />}
+                        label="Detalle"
                         onClick={() => navigate(`/torrent/${inLib.id}`)}
                       />
                     </>

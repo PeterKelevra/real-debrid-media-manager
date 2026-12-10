@@ -38,7 +38,15 @@ export default function PlayPage() {
       if (id) return id
       const lib = qc.getQueryData<RdTorrent[]>(qk.torrents) ?? (await rd.torrents())
       const existing = lib.find((t) => t.hash.toLowerCase() === hash && t.status !== 'magnet_error')
-      if (existing) return existing.id
+      if (existing) {
+        // La lista puede tener un torrent recién borrado: solo se reutiliza si RD todavía lo reconoce
+        try {
+          await rd.torrentInfo(existing.id)
+          return existing.id
+        } catch {
+          /* desaparecido: se vuelve a añadir */
+        }
+      }
       const info = await addAndSelect(magnetFromHash(hash, name), { onlyFilename: filename })
       qc.setQueryData(qk.torrent(info.id), info)
       qc.invalidateQueries({ queryKey: qk.torrents })
