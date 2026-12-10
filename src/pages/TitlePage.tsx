@@ -207,7 +207,7 @@ function Streams({
   const cast = useCastHash()
   const navigate = useNavigate()
   const play = (r: TorrentResult) => {
-    const p = new URLSearchParams({ hash: r.hash, name })
+    const p = new URLSearchParams({ hash: r.hash, name, imdb: streamId })
     if (isEpisode && r.filename) p.set('f', r.filename)
     navigate(`/play?${p}`)
   }

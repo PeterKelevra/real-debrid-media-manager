@@ -6,6 +6,7 @@ import { rd, magnetFromHash, RdError, type RdTorrent } from '../api/realdebrid'
 import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type Player } from '../store/settings'
 import { toast } from '../store/toast'
+import { findSubtitles, subtitleBlobUrl, type SubtitleOption } from '../api/subtitles'
 import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
 import { Button, Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
 
@@ -26,6 +27,7 @@ export default function PlayPage() {
   const [params] = useSearchParams()
   const hash = params.get('hash')?.toLowerCase() ?? ''
   const name = params.get('name') ?? undefined
+  const subsId = params.get('imdb') ?? undefined
   const filename = params.get('f') ?? undefined
   const fileId = Number(params.get('file')) || undefined
   const qc = useQueryClient()
@@ -125,7 +127,7 @@ export default function PlayPage() {
           <Step text="Generando enlace…" />
         ) : (
           <>
-            <VideoPlayer direct={u.download} hls={hls} hlsLoading={!!u.streamable && transcode.isPending} />
+            <VideoPlayer direct={u.download} hls={hls} hlsLoading={!!u.streamable && transcode.isPending} subsId={subsId} />
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
@@ -151,9 +153,54 @@ function Step({ text }: { text: string }) {
   )
 }
 
+const NO_SUBS: SubtitleOption[] = []
+
+/** Subtítulos disponibles para el título (tt123 o tt123:temporada:episodio). */
+function useSubtitleList(id?: string) {
+  const q = useQuery({
+    queryKey: ['subs', id ?? ''],
+    queryFn: () => findSubtitles(id!.includes(':') ? 'series' : 'movie', id!),
+    enabled: !!id,
+    staleTime: 24 * 60 * 60_000,
+    retry: false,
+  })
+  return q.data ?? NO_SUBS
+}
+
 /** <video> con dos fuentes: transcodificada por RD (HLS, compatible siempre) u original (directa). */
-function VideoPlayer({ direct, hls, hlsLoading }: { direct: string; hls?: string; hlsLoading: boolean }) {
+function VideoPlayer({
+  direct,
+  hls,
+  hlsLoading,
+  subsId,
+}: {
+  direct: string
+  hls?: string
+  hlsLoading: boolean
+  subsId?: string
+}) {
   const ref = useRef<HTMLVideoElement>(null)
+  const subs = useSubtitleList(subsId)
+  const [subLang, setSubLang] = useState('')
+  const [subUrl, setSubUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!subLang) return setSubUrl(null)
+    const opt = subs.find((o) => o.lang === subLang)
+    if (!opt) return
+    let url: string | null = null
+    let cancelled = false
+    subtitleBlobUrl(opt.url)
+      .then((u) => {
+        if (cancelled) return URL.revokeObjectURL(u)
+        url = u
+        setSubUrl(u)
+      })
+      .catch(() => setSubUrl(null))
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [subLang, subs])
   const [mode, setMode] = useState<'hls' | 'direct'>(hls || hlsLoading ? 'hls' : 'direct')
   const [failed, setFailed] = useState(false)
   const effective = hls || hlsLoading ? mode : 'direct'
@@ -201,7 +248,9 @@ function VideoPlayer({ direct, hls, hlsLoading }: { direct: string; hls?: string
             preload="metadata"
             onError={() => setFailed(true)}
             className="size-full"
-          />
+          >
+            {subUrl ? <track key={subUrl} kind="subtitles" src={subUrl} srcLang={subLang} label={subs.find((o) => o.lang === subLang)?.label ?? subLang} default /> : null}
+          </video>
         ) : (
           <div className="flex size-full items-center justify-center gap-2 text-sm text-zinc-400">
             <Spinner /> Preparando streaming…
@@ -218,6 +267,23 @@ function VideoPlayer({ direct, hls, hlsLoading }: { direct: string; hls?: string
           </div>
         ) : null}
       </div>
+      {subs.length ? (
+        <label className="flex items-center gap-2 text-sm text-zinc-300">
+          <select
+            value={subLang}
+            onChange={(e) => setSubLang(e.target.value)}
+            aria-label="Subtítulos"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
+          >
+            <option value="">Sin subtítulos</option>
+            {subs.map((o) => (
+              <option key={o.lang} value={o.lang}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       {hls || hlsLoading ? (
         <div className="flex gap-2">
           <Chip active={effective === 'hls'} onClick={() => setMode('hls')}>
