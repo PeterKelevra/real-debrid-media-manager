@@ -207,13 +207,6 @@ function Streams({
   const cast = useCastHash()
   const navigate = useNavigate()
   const play = (r: TorrentResult) => {
-    const base = streamId?.split(':')[0]
-    if (base) {
-      const map = { ...useSettings.getState().imdbByHash, [r.hash.toLowerCase()]: base }
-      const keys = Object.keys(map)
-      // Se guardan los últimos 500 para que no crezca sin límite
-      useSettings.getState().update({ imdbByHash: keys.length > 500 ? Object.fromEntries(keys.slice(-500).map((k) => [k, map[k]])) : map })
-    }
     const p = new URLSearchParams({ hash: r.hash, name, imdb: streamId })
     if (isEpisode && r.filename) p.set('f', r.filename)
     navigate(`/play?${p}`)

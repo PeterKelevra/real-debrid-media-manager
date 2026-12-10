@@ -209,3 +209,28 @@ export async function getStreams(
   }
   return out
 }
+
+const normTitle = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+
+/**
+ * Id de IMDb a partir del nombre original del torrent ("Título (2026) [1080p]…").
+ * Solo acepta una coincidencia exacta de título y año; si hay dudas, no devuelve nada.
+ */
+export async function imdbFromOriginalName(original: string): Promise<string | null> {
+  const m = original.match(/^(.+?)\s*\((\d{4})\)/)
+  if (!m) return null
+  const [, title, year] = m
+  const found = await searchCatalog(title)
+  const ids = new Set(
+    found
+      .filter((x) => normTitle(x.name) === normTitle(title) && (x.releaseInfo ?? '').startsWith(year))
+      .map((x) => x.id.split(':')[0]),
+  )
+  return ids.size === 1 ? [...ids][0] : null
+}

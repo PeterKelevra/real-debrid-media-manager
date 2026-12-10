@@ -22,6 +22,7 @@ import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type CastRecord } from '../store/settings'
 import { useCastTorrent } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
+import { imdbFromOriginalName } from '../api/catalog'
 import { CastBadge } from '../components/ui'
 import { toast } from '../store/toast'
 import {
@@ -299,7 +300,7 @@ export default function TorrentPage() {
         target={fileSheet}
         onClose={() => setFileSheet(null)}
         torrentId={info.id}
-        torrentHash={info.hash}
+        originalName={info.original_filename}
         castRecord={castRecord}
       />
 
@@ -333,18 +334,17 @@ export function FileSheet({
   target,
   onClose,
   torrentId,
-  torrentHash,
+  originalName,
   castRecord,
 }: {
   target: { file?: RdTorrentFile; link: string; title?: string } | null
   onClose: () => void
   torrentId?: string
-  torrentHash?: string
+  /** Nombre original del torrent (título y año), para encontrar el id de IMDb si no está guardado. */
+  originalName?: string
   castRecord?: CastRecord
 }) {
   const navigate = useNavigate()
-  // Título desde el que se reprodujo este torrent (si se reprodujo desde la ficha de la película)
-  const rememberedImdb = useSettings((s) => (torrentHash ? s.imdbByHash[torrentHash.toLowerCase()] : undefined))
   const player = useSettings((s) => s.player)
   const link = target?.link ?? ''
   const unrestrict = useQuery({
@@ -381,10 +381,14 @@ export function FileSheet({
             <SheetAction
               icon={<Tv className="size-5" />}
               hint="Reproductor integrado (con versión transcodificada)"
-              onClick={() => {
-                const imdb =
-                  subsIdFor(castRecord, target.file!.path) ??
-                  (rememberedImdb ? subsIdFromPick(rememberedImdb, target.file!.path) : undefined)
+              onClick={async () => {
+                const path = target.file!.path
+                let imdb = subsIdFor(castRecord, path)
+                if (!imdb && originalName) {
+                  // Coincidencia exacta de título y año en Cinemeta; si no es clara, se reproduce sin subtítulos
+                  const found = await imdbFromOriginalName(originalName).catch(() => null)
+                  if (found) imdb = subsIdFromPick(found, path)
+                }
                 navigate(`/play?id=${torrentId}&file=${target.file!.id}${imdb ? `&imdb=${encodeURIComponent(imdb)}` : ''}`)
               }}
             >

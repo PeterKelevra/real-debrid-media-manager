@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClie
 import { rd, magnetFromHash, type RdTorrent, type RdTorrentInfo } from '../api/realdebrid'
 import { getCatalog, getMeta, searchCatalog, type CatalogId, type MediaType } from '../api/catalog'
 import { fetchAllStreams, getMediafusionId } from '../api/sources'
+import { deleteCast } from '../api/dmmcast'
 import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
 import { isActiveStatus, pickFiles, sleep } from '../lib/utils'
@@ -169,11 +170,29 @@ export function useAddHash() {
   })
 }
 
+/** Quita de DMM Cast y del historial local los envíos de ese hash (si los hay). Best effort. */
+async function uncastHash(hash: string) {
+  const key = hash.toLowerCase()
+  for (const c of useSettings.getState().castHistory.filter((x) => x.hash === key)) {
+    try {
+      for (const k of c.keys) await deleteCast(k, c.hash)
+    } catch {
+      /* si DMM no responde, igualmente se quita de la lista local */
+    }
+    useSettings.getState().removeCast(c.hash, c.imdbId)
+  }
+}
+
 export function useDeleteTorrents() {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: async (ids: string[]) => {
-      for (const id of ids) await rd.deleteTorrent(id)
+      const list = qc.getQueryData<RdTorrent[]>(qk.torrents) ?? []
+      for (const id of ids) {
+        const hash = list.find((t) => t.id === id)?.hash
+        if (hash) await uncastHash(hash)
+        await rd.deleteTorrent(id)
+      }
       return ids
     },
     onMutate: async (ids) => {
