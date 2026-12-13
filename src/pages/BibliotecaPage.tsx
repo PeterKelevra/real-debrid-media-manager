@@ -99,8 +99,12 @@ function LibraryCard({ entry, onEdit, casted }: { entry: Entry; onEdit: (e: Entr
 /** Biblioteca con carátulas: películas y series identificadas, y los torrents sin identificar. */
 export default function BibliotecaPage() {
   const { data, isPending, error, refetch } = useTorrents()
-  const [type, setType] = useState<MediaType>('movie')
-  const [query, setQuery] = useState('')
+  const type = useSettings((st) => st.libraryMetaType)
+  const setType = (v: MediaType) => {
+    if (v === 'movie' || v === 'series') useSettings.getState().update({ libraryMetaType: v })
+  }
+  const query = useSettings((st) => st.libraryMetaQuery)
+  const setQuery = (v: string) => useSettings.getState().update({ libraryMetaQuery: v })
   const words = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query])
   const sort = useSettings((st) => st.libraryMetaSort)
   const setSort = (v: LibraryMetaSort) => useSettings.getState().update({ libraryMetaSort: v })

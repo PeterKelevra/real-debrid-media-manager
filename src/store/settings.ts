@@ -47,6 +47,10 @@ interface SettingsState {
   subtitleLang: string
   /** Orden de la biblioteca de carátulas. */
   libraryMetaSort: LibraryMetaSort
+  /** Última pestaña de la biblioteca de carátulas (películas o series). */
+  libraryMetaType: 'movie' | 'series'
+  /** Último texto de búsqueda en la biblioteca de carátulas. */
+  libraryMetaQuery: string
   /** Asociaciones manuales hash -> título (para torrents sin identificar). */
   libraryMap: Record<string, { id: string; type: 'movie' | 'series'; label?: string }>
 
@@ -77,6 +81,8 @@ export const useSettings = create<SettingsState>()(
       mediafusionId: '',
       subtitleLang: '',
       libraryMetaSort: 'name',
+      libraryMetaType: 'movie',
+      libraryMetaQuery: '',
       libraryMap: {},
 
       setToken: (token) => set({ token }),
