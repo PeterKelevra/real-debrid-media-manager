@@ -57,8 +57,6 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
   const [seeking, setSeeking] = useState<number | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // El navegador bloquea el audio sin gesto del usuario: se pide un toque para activarlo
-  const [needsSound, setNeedsSound] = useState(false)
   // Fase actual de la carga, para saber dónde se queda si no reproduce
   const [stage, setStage] = useState('Iniciando libmedia…')
   const [embedded, setEmbedded] = useState<EmbeddedSub[]>([])
@@ -112,10 +110,6 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
           )
           setStage('Listo')
           setReady(true)
-          // Autoplay: si el audio no puede arrancar sin gesto, se pide un toque
-          p.play()
-            .then(() => setNeedsSound(p.isSuspended()))
-            .catch(() => setNeedsSound(true))
         })
         .catch((e: unknown) => {
           console.error('[libmedia] load', e)
@@ -212,11 +206,16 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     return () => ro.disconnect()
   }, [expanded, ready])
 
+  // Reproducir solo al pulsar el botón: el navegador exige ese gesto para activar el audio
   function togglePlay() {
     const p = playerRef.current
     if (!p || !ready) return
-    if (playing) p.pause()
-    else p.play().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    if (playing) {
+      p.pause()
+      return
+    }
+    p.resume().catch(() => {})
+    p.play().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }
 
   // Doble toque: a la izquierda retrocede 10 s, a la derecha avanza 10 s
@@ -295,21 +294,6 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
           </div>
         ) : null}
 
-        {needsSound && !error ? (
-          <button
-            onClick={() => {
-              const p = playerRef.current
-              if (!p) return
-              p.resume().catch(() => {})
-              p.play().then(() => setNeedsSound(p.isSuspended())).catch(() => {})
-            }}
-            className="absolute inset-0 flex items-center justify-center bg-black/50 text-sm font-medium text-white"
-          >
-            <span className="flex items-center gap-2 rounded-full bg-emerald-500 px-4 py-2">
-              <Play className="size-4" /> Pulsa para reproducir con sonido
-            </span>
-          </button>
-        ) : null}
 
         {error ? (
           <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-sm">
