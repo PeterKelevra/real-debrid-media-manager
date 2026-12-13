@@ -214,6 +214,13 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
       p.pause()
       return
     }
+    // iOS/Safari: el AudioContext solo arranca si se crea y reanuda dentro del gesto del toque.
+    // libmedia reutiliza AVPlayer.audioContext si ya existe, así que se adelanta aquí.
+    if (!AVPlayer.audioContext) {
+      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (Ctx) AVPlayer.audioContext = new Ctx()
+    }
+    AVPlayer.audioContext?.resume().catch(() => {})
     p.resume().catch(() => {})
     p.play().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }
