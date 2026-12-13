@@ -219,6 +219,37 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     else p.play().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }
 
+  // Doble toque: a la izquierda retrocede 10 s, a la derecha avanza 10 s
+  const lastTap = useRef<{ at: number; side: 'left' | 'right' } | null>(null)
+  const [skipFlash, setSkipFlash] = useState<{ side: 'left' | 'right'; text: string } | null>(null)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const timeRef = useRef(0)
+  timeRef.current = time
+
+  function skip(side: 'left' | 'right') {
+    const p = playerRef.current
+    if (!p || !ready) return
+    const delta = side === 'left' ? -10_000 : 10_000
+    const target = Math.max(0, Math.min(duration || Infinity, timeRef.current + delta))
+    p.seek(BigInt(Math.round(target)))
+    setSkipFlash({ side, text: side === 'left' ? '−10 s' : '+10 s' })
+    if (flashTimer.current) clearTimeout(flashTimer.current)
+    flashTimer.current = setTimeout(() => setSkipFlash(null), 600)
+  }
+
+  function onZoneTap(e: React.PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const side: 'left' | 'right' = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
+    const now = Date.now()
+    const prev = lastTap.current
+    if (prev && prev.side === side && now - prev.at < 350) {
+      lastTap.current = null
+      skip(side)
+    } else {
+      lastTap.current = { at: now, side }
+    }
+  }
+
   function commitSeek(ms: number) {
     const p = playerRef.current
     setSeeking(null)
@@ -240,6 +271,23 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
       >
         {/* El vídeo ocupa toda el área; la barra de controles va encima, abajo */}
         <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
+
+        {/* Zona de toques (sobre el vídeo, sin la barra de controles) para el doble toque */}
+        <div
+          onPointerUp={onZoneTap}
+          className="absolute inset-x-0 top-0 bottom-14 z-[1] select-none"
+          aria-hidden
+        />
+
+        {skipFlash ? (
+          <div
+            className={`pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 rounded-full bg-black/60 px-4 py-2 text-sm font-semibold text-white ${
+              skipFlash.side === 'left' ? 'left-8' : 'right-8'
+            }`}
+          >
+            {skipFlash.text}
+          </div>
+        ) : null}
 
         {loading && !error ? (
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
