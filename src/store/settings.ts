@@ -49,8 +49,8 @@ interface SettingsState {
   libraryMetaSort: LibraryMetaSort
   /** Reproductor dentro de la app: el del navegador (<video>) o libmedia (WASM, MKV y AC3/DTS). */
   inAppPlayer: 'native' | 'libmedia'
-  /** Última pestaña de la biblioteca de carátulas (películas o series). */
-  libraryMetaType: 'movie' | 'series'
+  /** Tipo compartido por Biblioteca y Explorar (películas o series). */
+  mediaType: 'movie' | 'series'
   /** Último texto de búsqueda en la biblioteca de carátulas. */
   libraryMetaQuery: string
   /** Asociaciones manuales hash -> título (para torrents sin identificar). */
@@ -84,7 +84,7 @@ export const useSettings = create<SettingsState>()(
       subtitleLang: '',
       libraryMetaSort: 'name',
       inAppPlayer: 'native',
-      libraryMetaType: 'movie',
+      mediaType: 'movie',
       libraryMetaQuery: '',
       libraryMap: {},
 

@@ -4,6 +4,9 @@ import { Maximize, Minimize, Pause, Play } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { Spinner } from './ui'
 
+// Cola global: serializa la creación y destrucción de reproductores (ver el efecto de ciclo de vida)
+let queue: Promise<void> = Promise.resolve()
+
 /** Milisegundos → 1:02:03 o 2:03. */
 function formatTime(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000))
@@ -14,23 +17,36 @@ function formatTime(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
-interface Props {
-  /** Enlace directo del archivo (MKV, MP4…): libmedia lo demuxa y decodifica en WASM. */
-  src: string
-  subs: SubtitleOption[]
-  /** Idioma de subtítulos seleccionado ('' = ninguno). Lo elige el padre. */
-  lang: string
+/** Pista embebida en el archivo (MKV, MP4…), leída de libmedia. */
+interface EmbeddedSub {
+  id: number
+  label: string
 }
+
+interface Props {
+  /** Enlace del archivo (MKV, MP4…): libmedia lo demuxa y decodifica en WASM. */
+  src: string
+  /** Extensión del archivo (mkv, mp4…): la URL del proxy no la lleva. */
+  ext?: string
+  /** Subtítulos de búsqueda (OpenSubtitles) para el título. */
+  subs: SubtitleOption[]
+  /** Idioma recordado: al cargar se elige el primer subtítulo de búsqueda de ese idioma. */
+  lang: string
+  onLang: (lang: string) => void
+}
+
+/** Elección del selector: 'none', 'emb:<streamId>' (incluido en el archivo) o 'ext:<id>' (búsqueda). */
+type Choice = string
 
 /**
  * Reproductor propio con libmedia (AVPlayer). El contenedor es un <div> normal:
  * "pantalla completa" es un modo expandido con CSS, así que iOS no cambia al reproductor del sistema.
  */
-export default function LibmediaPlayer({ src, subs, lang }: Props) {
+export default function LibmediaPlayer({ src, ext, subs, lang, onLang }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<AVPlayer | null>(null)
-  // id de cada subtítulo cargado en este reproductor (se cargan una vez por idioma)
-  const subIds = useRef<Record<string, number>>({})
+  // stream de libmedia de cada subtítulo de búsqueda añadido a este reproductor (se añade una vez)
+  const extStreams = useRef<Record<string, number>>({})
   const [ready, setReady] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -39,77 +55,154 @@ export default function LibmediaPlayer({ src, subs, lang }: Props) {
   const [seeking, setSeeking] = useState<number | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // El navegador bloquea el audio sin gesto del usuario: se pide un toque para activarlo
+  const [needsSound, setNeedsSound] = useState(false)
+  // Fase actual de la carga, para saber dónde se queda si no reproduce
+  const [stage, setStage] = useState('Iniciando libmedia…')
+  const [embedded, setEmbedded] = useState<EmbeddedSub[]>([])
+  // null = automático (el primer subtítulo de búsqueda del idioma recordado)
+  const [choice, setChoice] = useState<Choice | null>(null)
 
-  // Ciclo de vida del reproductor: uno por archivo
+  // Ciclo de vida del reproductor. libmedia comparte hilos entre instancias: crear una nueva
+  // mientras la anterior se destruye hace que se pisen (y en StrictMode ocurre al montar).
+  // Por eso cada creación/destrucción va en cola: una instancia nueva arranca cuando la anterior ya está destruida.
   useEffect(() => {
     const container = containerRef.current
     if (!container) return
     let disposed = false
-    subIds.current = {}
+    let player: AVPlayer | null = null
     setReady(false)
     setError(null)
     setLoading(true)
-    const player = new AVPlayer({ container })
-    playerRef.current = player
-    player.on(Events.PLAYING, () => setPlaying(true))
-    player.on(Events.PAUSED, () => setPlaying(false))
-    player.on(Events.PLAYED, () => setPlaying(false))
-    player.on(Events.ENDED, () => setPlaying(false))
-    player.on(Events.TIME, (pts: bigint) => setTime(Number(pts)))
-    player.on(Events.ERROR, (e: Error) => setError(e.message))
-    player
-      .load(src)
-      .then(() => {
-        if (disposed) return
-        setDuration(Number(player.getDuration()))
-        setReady(true)
+    setStage('Iniciando libmedia…')
+    setEmbedded([])
+    const run = queue.then(() => {
+      if (disposed) return
+      extStreams.current = {}
+      const p = new AVPlayer({ container })
+      player = p
+      playerRef.current = p
+      p.on(Events.PLAYING, () => setPlaying(true))
+      p.on(Events.PAUSED, () => setPlaying(false))
+      p.on(Events.PLAYED, () => setPlaying(false))
+      p.on(Events.ENDED, () => setPlaying(false))
+      p.on(Events.TIME, (pts: bigint) => setTime(Number(pts)))
+      p.on(Events.ERROR, (e: Error) => {
+        console.error('[libmedia] error', e)
+        setError(e.message)
       })
-      .catch((e: unknown) => {
-        if (!disposed) setError(e instanceof Error ? e.message : String(e))
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false)
-      })
+      setStage('Abriendo y analizando el archivo…')
+      p.load(src, ext ? { ext } : undefined)
+        .then(() => {
+          if (disposed) return
+          setDuration(Number(p.getDuration()))
+          // Pistas que trae el propio archivo (antes de añadir las de búsqueda)
+          setEmbedded(
+            p
+              .getStreams()
+              // libmedia devuelve mediaType con mayúscula inicial ("Video", "Audio", "Subtitle")
+              .filter((s) => String(s.mediaType).toLowerCase() === 'subtitle')
+              .map((s, i) => {
+                const md = (s.metadata ?? {}) as Record<string, unknown>
+                const parts = [md.language, md.title].filter((x): x is string => typeof x === 'string' && !!x && x !== 'und')
+                return { id: s.id, label: parts.join(' · ') || `Pista ${i + 1}` }
+              }),
+          )
+          setStage('Listo')
+          setReady(true)
+          // Autoplay: si el audio no puede arrancar sin gesto, se pide un toque
+          p.play()
+            .then(() => setNeedsSound(p.isSuspended()))
+            .catch(() => setNeedsSound(true))
+        })
+        .catch((e: unknown) => {
+          console.error('[libmedia] load', e)
+          if (!disposed) setError(e instanceof Error ? e.message : String(e))
+        })
+        .finally(() => {
+          if (!disposed) setLoading(false)
+        })
+    })
+    queue = run.catch(() => {})
     return () => {
       disposed = true
       playerRef.current = null
-      player.destroy().catch(() => {})
+      queue = queue.then(async () => {
+        if (player) await player.destroy().catch(() => {})
+      })
     }
-  }, [src])
+  }, [src, ext])
 
-  // Subtítulo: se carga como externo la primera vez que se elige y después se cambia de pista
+  // Elección efectiva: la del usuario, o el primer subtítulo de búsqueda del idioma recordado
+  const effective: Choice =
+    choice ?? (() => {
+      const opt = subs.find((o) => o.lang === lang)
+      return opt ? `ext:${opt.id}` : 'none'
+    })()
+
+  // Aplica la elección. Añade el subtítulo de búsqueda la primera vez que se usa.
   useEffect(() => {
     const p = playerRef.current
     if (!ready || !p) return
-    if (!lang) {
+    if (effective === 'none') {
       p.setSubtitleEnable(false)
       return
     }
-    const opt = subs.find((o) => o.lang === lang)
-    if (!opt) return
     let cancelled = false
     ;(async () => {
-      let id = subIds.current[lang]
-      if (id === undefined) {
-        const file = await subtitleVttFile(opt.url)
-        id = await p.loadExternalSubtitle({ source: file, lang, title: opt.label })
-        subIds.current[lang] = id
+      let streamId: number
+      if (effective.startsWith('emb:')) {
+        streamId = Number(effective.slice(4))
+      } else {
+        const opt = subs.find((o) => `ext:${o.id}` === effective)
+        if (!opt) return
+        const known = extStreams.current[opt.id]
+        if (known !== undefined) {
+          streamId = known
+        } else {
+          const file = await subtitleVttFile(opt.url)
+          const before = p.getFormatContext().streams.length
+          await p.loadExternalSubtitle({ source: file, lang: opt.lang, title: opt.label })
+          // loadExternalSubtitle devuelve un id interno distinto del stream: el nuevo stream es el último
+          const streams = p.getFormatContext().streams
+          if (streams.length <= before) throw new Error('No se pudo añadir el subtítulo')
+          streamId = streams[streams.length - 1].id
+          extStreams.current[opt.id] = streamId
+        }
       }
       if (cancelled) return
-      await p.selectSubtitle(id)
+      const before = p.getSelectedSubtitleStreamId()
+      // Si aún no hay ninguna pista activa, libmedia la elige al reproducir
+      if (before !== -1) await p.selectSubtitle(streamId)
       p.setSubtitleEnable(true)
     })().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
     return () => {
       cancelled = true
     }
-  }, [ready, lang, subs])
+    // effective ya depende de choice, lang y subs
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, effective])
 
-  // Al cambiar el tamaño (expandir/contraer) el canvas debe ajustarse al contenedor
+  function onChoose(v: Choice) {
+    setChoice(v)
+    if (v.startsWith('ext:')) {
+      const opt = subs.find((o) => `ext:${o.id}` === v)
+      if (opt) onLang(opt.lang)
+    }
+  }
+
+  // El canvas debe seguir el tamaño del contenedor (al expandir, al cargar y al girar el móvil)
   useEffect(() => {
     const el = containerRef.current
-    const p = playerRef.current
-    if (!el || !p || !ready) return
-    p.resize(el.clientWidth, el.clientHeight)
+    if (!el) return
+    const fit = () => {
+      const p = playerRef.current
+      if (p && ready && el.clientWidth && el.clientHeight) p.resize(el.clientWidth, el.clientHeight)
+    }
+    fit()
+    const ro = new ResizeObserver(fit)
+    ro.observe(el)
+    return () => ro.disconnect()
   }, [expanded, ready])
 
   function togglePlay() {
@@ -127,62 +220,113 @@ export default function LibmediaPlayer({ src, subs, lang }: Props) {
 
   const shown = seeking ?? time
   const pct = duration ? Math.min(100, (shown / duration) * 100) : 0
+  const hasSubs = embedded.length > 0 || subs.length > 0
 
   return (
-    <div
-      className={
-        expanded
-          ? 'fixed inset-0 z-50 flex flex-col bg-black'
-          : 'relative -mx-4 aspect-video bg-black sm:mx-0 sm:overflow-hidden sm:rounded-2xl'
-      }
-    >
-      <div ref={containerRef} className="relative min-h-0 flex-1 overflow-hidden" />
+    <>
+      <div
+        className={
+          expanded
+            ? 'fixed inset-0 z-50 bg-black'
+            : 'relative -mx-4 aspect-video bg-black sm:mx-0 sm:overflow-hidden sm:rounded-2xl'
+        }
+      >
+        {/* El vídeo ocupa toda el área; la barra de controles va encima, abajo */}
+        <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
 
-      {loading && !error ? (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
-          <Spinner /> Cargando…
+        {loading && !error ? (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
+            <Spinner /> {stage}
+          </div>
+        ) : null}
+
+        {needsSound && !error ? (
+          <button
+            onClick={() => {
+              const p = playerRef.current
+              if (!p) return
+              p.resume().catch(() => {})
+              p.play().then(() => setNeedsSound(p.isSuspended())).catch(() => {})
+            }}
+            className="absolute inset-0 flex items-center justify-center bg-black/50 text-sm font-medium text-white"
+          >
+            <span className="flex items-center gap-2 rounded-full bg-emerald-500 px-4 py-2">
+              <Play className="size-4" /> Pulsa para reproducir con sonido
+            </span>
+          </button>
+        ) : null}
+
+        {error ? (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-sm">
+            <p className="break-words">libmedia no pudo reproducir este archivo ({stage}): {error}</p>
+          </div>
+        ) : null}
+
+        <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pt-6 pb-3">
+          <button
+            onClick={togglePlay}
+            disabled={!ready}
+            aria-label={playing ? 'Pausar' : 'Reproducir'}
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white disabled:opacity-40"
+          >
+            {playing ? <Pause className="size-4" /> : <Play className="size-4 translate-x-px" />}
+          </button>
+          <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-zinc-300">{formatTime(shown)}</span>
+          <input
+            type="range"
+            min={0}
+            max={duration || 0}
+            step={1000}
+            value={shown}
+            disabled={!ready || !duration}
+            aria-label="Posición"
+            onChange={(e) => setSeeking(Number(e.target.value))}
+            onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            className="h-1 min-w-0 flex-1 cursor-pointer accent-emerald-500"
+            style={{ backgroundSize: `${pct}% 100%` }}
+          />
+          <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">{formatTime(duration)}</span>
+          <button
+            onClick={() => setExpanded((v) => !v)}
+            aria-label={expanded ? 'Salir de pantalla completa' : 'Pantalla completa'}
+            className="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
+          >
+            {expanded ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+          </button>
         </div>
-      ) : null}
-
-      {error ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-sm">
-          <p>libmedia no pudo reproducir este archivo: {error}</p>
-        </div>
-      ) : null}
-
-      <div className="flex items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pt-6 pb-3">
-        <button
-          onClick={togglePlay}
-          disabled={!ready}
-          aria-label={playing ? 'Pausar' : 'Reproducir'}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white disabled:opacity-40"
-        >
-          {playing ? <Pause className="size-4" /> : <Play className="size-4 translate-x-px" />}
-        </button>
-        <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-zinc-300">{formatTime(shown)}</span>
-        <input
-          type="range"
-          min={0}
-          max={duration || 0}
-          step={1000}
-          value={shown}
-          disabled={!ready || !duration}
-          aria-label="Posición"
-          onChange={(e) => setSeeking(Number(e.target.value))}
-          onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-          onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-          className="h-1 min-w-0 flex-1 cursor-pointer accent-emerald-500"
-          style={{ backgroundSize: `${pct}% 100%` }}
-        />
-        <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">{formatTime(duration)}</span>
-        <button
-          onClick={() => setExpanded((v) => !v)}
-          aria-label={expanded ? 'Salir de pantalla completa' : 'Pantalla completa'}
-          className="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
-        >
-          {expanded ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
-        </button>
       </div>
-    </div>
+
+      {hasSubs ? (
+        <label className="mt-2 flex items-center gap-2 text-sm text-zinc-300">
+          <select
+            value={effective}
+            onChange={(e) => onChoose(e.target.value)}
+            aria-label="Subtítulos"
+            className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
+          >
+            <option value="none">Sin subtítulos</option>
+            {embedded.length ? (
+              <optgroup label="Incluidos en el archivo">
+                {embedded.map((e) => (
+                  <option key={`emb:${e.id}`} value={`emb:${e.id}`}>
+                    {e.label}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            {subs.length ? (
+              <optgroup label="Búsqueda">
+                {subs.map((o) => (
+                  <option key={`ext:${o.id}`} value={`ext:${o.id}`}>
+                    {o.label}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+          </select>
+        </label>
+      ) : null}
+    </>
   )
 }

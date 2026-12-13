@@ -17,6 +17,18 @@ export function rdOrigin(): string {
 
 const base = () => `${rdOrigin()}/rest/1.0`
 
+const DEFAULT_STREAM_PROXY = 'https://rd-proxy.peterkelevra.workers.dev'
+
+/**
+ * URL para reproducir un archivo descargado con libmedia: los enlaces de Real-Debrid
+ * no dan CORS, así que se pasa por /stream del worker (que añade las cabeceras).
+ */
+export function streamProxyUrl(link: string): string {
+  const custom = useSettings.getState().rdProxyUrl.trim() || BUILD_PROXY
+  const origin = (custom || DEFAULT_STREAM_PROXY).replace(/\/+$/, '')
+  return `${origin}/stream?u=${encodeURIComponent(link)}`
+}
+
 // ---------- Tipos ----------
 
 export interface RdUser {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Cast, ChevronDown, FileQuestion, Film, Library, Pencil, Search, Star, Tv, X } from 'lucide-react'
+import { Cast, FileQuestion, Library, Pencil, Search, Star, X } from 'lucide-react'
 import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
 import type { RdTorrent } from '../api/realdebrid'
 import { useCatalogSearch, useTorrentInfo, useTorrents } from '../hooks/rd'
@@ -9,7 +9,7 @@ import { useLibraryMeta } from '../hooks/libraryMeta'
 import { guessTitle } from '../components/ImdbPicker'
 import { useSettings, type LibraryMetaSort } from '../store/settings'
 import { fileName, isVideo } from '../lib/utils'
-import { CenterSpinner, EmptyState, ErrorBox, Sheet, SortSelect, TopBar } from '../components/ui'
+import { CenterSpinner, EmptyState, ErrorBox, MediaTypeSelect, Sheet, SortSelect, TopBar } from '../components/ui'
 
 const SORTS: { id: LibraryMetaSort; label: string }[] = [
   { id: 'name', label: 'Nombre' },
@@ -34,27 +34,6 @@ function sortEntries(list: Entry[], sort: LibraryMetaSort): Entry[] {
     return arr.sort((a, b) => (parseFloat(b.meta.imdbRating ?? '') || 0) - (parseFloat(a.meta.imdbRating ?? '') || 0))
   const year = (e: Entry) => parseInt(e.meta.releaseInfo ?? '', 10) || 0
   return arr.sort((a, b) => year(b) - year(a))
-}
-
-/** Selector Películas / Series compacto, en la cabecera (igual que en Explorar). */
-function TypeSelect({ value, onChange }: { value: MediaType; onChange: (t: MediaType) => void }) {
-  const Icon = value === 'movie' ? Film : Tv
-  return (
-    <label className="relative inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500/15 pr-2 pl-2.5 text-sm font-medium text-emerald-300 active:bg-emerald-500/25">
-      <Icon className="size-4" />
-      {value === 'movie' ? 'Películas' : 'Series'}
-      <ChevronDown className="size-4 opacity-70" />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as MediaType)}
-        aria-label="Tipo"
-        className="absolute inset-0 cursor-pointer opacity-0"
-      >
-        <option value="movie">Películas</option>
-        <option value="series">Series</option>
-      </select>
-    </label>
-  )
 }
 
 function LibraryCard({ entry, onEdit, casted }: { entry: Entry; onEdit: (e: Entry) => void; casted: boolean }) {
@@ -99,9 +78,9 @@ function LibraryCard({ entry, onEdit, casted }: { entry: Entry; onEdit: (e: Entr
 /** Biblioteca con carátulas: películas y series identificadas, y los torrents sin identificar. */
 export default function BibliotecaPage() {
   const { data, isPending, error, refetch } = useTorrents()
-  const type = useSettings((st) => st.libraryMetaType)
+  const type = useSettings((st) => st.mediaType)
   const setType = (v: MediaType) => {
-    if (v === 'movie' || v === 'series') useSettings.getState().update({ libraryMetaType: v })
+    if (v === 'movie' || v === 'series') useSettings.getState().update({ mediaType: v })
   }
   const query = useSettings((st) => st.libraryMetaQuery)
   const setQuery = (v: string) => useSettings.getState().update({ libraryMetaQuery: v })
@@ -220,7 +199,7 @@ export default function BibliotecaPage() {
         title="Biblioteca"
         right={
           <div className="mr-2">
-            <TypeSelect value={type} onChange={setType} />
+            <MediaTypeSelect value={type} onChange={setType} />
           </div>
         }
       />

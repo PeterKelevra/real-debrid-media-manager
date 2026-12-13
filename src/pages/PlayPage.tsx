@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, Copy, Download, ExternalLink, Library, Play, Trash2, Tv, Zap } from 'lucide-react'
-import { rd, magnetFromHash, RdError, type RdTorrent } from '../api/realdebrid'
+import { rd, magnetFromHash, RdError, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
 import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type Player } from '../store/settings'
 import { toast } from '../store/toast'
@@ -127,7 +127,7 @@ export default function PlayPage() {
           <Step text="Generando enlace…" />
         ) : (
           <>
-            <VideoPlayer direct={u.download} hls={hls} hlsLoading={!!u.streamable && transcode.isPending} subsId={subsId} />
+            <VideoPlayer direct={u.download} filename={u.filename} hls={hls} hlsLoading={!!u.streamable && transcode.isPending} subsId={subsId} />
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
@@ -156,6 +156,8 @@ function Step({ text }: { text: string }) {
 // libmedia (WASM) solo se descarga si el usuario lo activa
 const LibmediaPlayer = lazy(() => import('../components/LibmediaPlayer'))
 
+const extOf = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
+
 const NO_SUBS: SubtitleOption[] = []
 
 /** Subtítulos disponibles para el título (tt123 o tt123:temporada:episodio). */
@@ -173,11 +175,13 @@ function useSubtitleList(id?: string) {
 /** <video> con dos fuentes: transcodificada por RD (HLS, compatible siempre) u original (directa). */
 function VideoPlayer({
   direct,
+  filename,
   hls,
   hlsLoading,
   subsId,
 }: {
   direct: string
+  filename: string
   hls?: string
   hlsLoading: boolean
   subsId?: string
@@ -188,11 +192,12 @@ function VideoPlayer({
   const subLang = useSettings((s) => s.subtitleLang)
   const setSubLang = (lang: string) => useSettings.getState().update({ subtitleLang: lang })
   const inAppPlayer = useSettings((s) => s.inAppPlayer)
+  // Subtítulo elegido (id). null = automático: el primero del idioma recordado
+  const [subId, setSubId] = useState<string | null>(null)
+  const opt = subId === '' ? undefined : subs.find((o) => o.id === subId) ?? subs.find((o) => o.lang === subLang)
   const [subUrl, setSubUrl] = useState<string | null>(null)
   useEffect(() => {
-    if (!subLang) return setSubUrl(null)
-    const opt = subs.find((o) => o.lang === subLang)
-    if (!opt) return
+    if (!opt) return setSubUrl(null)
     let url: string | null = null
     let cancelled = false
     subtitleBlobUrl(opt.url)
@@ -206,7 +211,7 @@ function VideoPlayer({
       cancelled = true
       if (url) URL.revokeObjectURL(url)
     }
-  }, [subLang, subs])
+  }, [opt?.id, opt?.url])
   const [mode, setMode] = useState<'hls' | 'direct'>(hls || hlsLoading ? 'hls' : 'direct')
   const [failed, setFailed] = useState(false)
   const effective = hls || hlsLoading ? mode : 'direct'
@@ -245,14 +250,18 @@ function VideoPlayer({
   const subSelect = subs.length ? (
     <label className="flex items-center gap-2 text-sm text-zinc-300">
       <select
-        value={subLang}
-        onChange={(e) => setSubLang(e.target.value)}
+        value={opt?.id ?? ''}
+        onChange={(e) => {
+          const next = subs.find((o) => o.id === e.target.value)
+          setSubId(next ? next.id : '')
+          if (next) setSubLang(next.lang)
+        }}
         aria-label="Subtítulos"
         className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
       >
         <option value="">Sin subtítulos</option>
         {subs.map((o) => (
-          <option key={o.lang} value={o.lang}>
+          <option key={o.id} value={o.id}>
             {o.label}
           </option>
         ))}
@@ -265,9 +274,14 @@ function VideoPlayer({
     return (
       <div className="space-y-2">
         <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-          <LibmediaPlayer src={direct} subs={subs} lang={subLang} />
+          <LibmediaPlayer
+            src={streamProxyUrl(direct)}
+            ext={extOf(filename)}
+            subs={subs}
+            lang={subLang}
+            onLang={setSubLang}
+          />
         </Suspense>
-        {subSelect}
       </div>
     )
   }
@@ -285,7 +299,7 @@ function VideoPlayer({
             onError={() => setFailed(true)}
             className="size-full"
           >
-            {subUrl ? <track key={subUrl} kind="subtitles" src={subUrl} srcLang={subLang} label={subs.find((o) => o.lang === subLang)?.label ?? subLang} default /> : null}
+            {subUrl ? <track key={subUrl} kind="subtitles" src={subUrl} srcLang={opt?.lang} label={opt?.label ?? ''} default /> : null}
           </video>
         ) : (
           <div className="flex size-full items-center justify-center gap-2 text-sm text-zinc-400">

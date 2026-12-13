@@ -1,6 +1,6 @@
 import { useEffect, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Loader2, CheckCircle2, AlertCircle, Info, ChevronLeft, X, Cast, ArrowDownUp, ChevronDown } from 'lucide-react'
+import { Loader2, CheckCircle2, AlertCircle, Info, ChevronLeft, X, Cast, ArrowDownUp, ChevronDown, Film, Tv } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import type { TorrentStatus } from '../api/realdebrid'
 import { useToasts } from '../store/toast'
@@ -382,5 +382,32 @@ export function Segmented<T extends string>({
         </button>
       ))}
     </div>
+  )
+}
+
+/** Selector Películas / Series compacto (con icono), igual en Biblioteca y Explorar. */
+export function MediaTypeSelect({
+  value,
+  onChange,
+}: {
+  value: 'movie' | 'series'
+  onChange: (t: 'movie' | 'series') => void
+}) {
+  const Icon = value === 'movie' ? Film : Tv
+  return (
+    <label className="relative inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500/15 pr-2 pl-2.5 text-sm font-medium text-emerald-300 active:bg-emerald-500/25">
+      <Icon className="size-4" />
+      {value === 'movie' ? 'Películas' : 'Series'}
+      <ChevronDown className="size-4 opacity-70" />
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as 'movie' | 'series')}
+        aria-label="Tipo"
+        className="absolute inset-0 cursor-pointer opacity-0"
+      >
+        <option value="movie">Películas</option>
+        <option value="series">Series</option>
+      </select>
+    </label>
   )
 }

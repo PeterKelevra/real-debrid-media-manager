@@ -16,7 +16,9 @@ import CastPage from './pages/CastPage'
 /** Entrar en Explorar lleva a la última vista usada (tipo, listado y género). */
 function ExploreEntry() {
   const to = useSettings((s) => s.exploreTo)
-  return <Navigate to={to} replace />
+  const mediaType = useSettings((s) => s.mediaType)
+  // Explorar entra con el tipo compartido (películas o series), igual que Biblioteca
+  return <Navigate to={to.replace(/^\/explore\/(movie|series)\//, `/explore/${mediaType}/`)} replace />
 }
 
 export default function App() {

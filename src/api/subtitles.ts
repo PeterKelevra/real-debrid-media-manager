@@ -5,10 +5,15 @@
 const SUBS = 'https://opensubtitles-v3.strem.io'
 
 export interface SubtitleOption {
+  /** Id del addon (único por subtítulo). */
+  id: string
   lang: string
   label: string
   url: string
 }
+
+/** Solo se buscan subtítulos en español e inglés. */
+const SUBTITLE_LANGS = ['spa', 'eng']
 
 const LANG_LABEL: Record<string, string> = {
   spa: 'Español',
@@ -30,17 +35,30 @@ const LANG_LABEL: Record<string, string> = {
   ara: 'Árabe',
 }
 
-/** Subtítulos del título (una opción por idioma). `id` = tt123 o tt123:temporada:episodio. */
+/** Nombre corto para distinguir subtítulos del mismo idioma: grupo de release o nombre de archivo. */
+function shortDetail(s: { releaseGroup?: string; subtitleFileName?: string }): string {
+  if (s.releaseGroup) return s.releaseGroup
+  const base = (s.subtitleFileName ?? '').replace(/\.srt$/i, '').replace(/[._]/g, ' ').trim()
+  return base.length > 42 ? base.slice(0, 40) + '…' : base
+}
+
+/** Subtítulos del título en español e inglés (todos, no uno por idioma). `id` = tt123 o tt123:temporada:episodio. */
 export async function findSubtitles(type: 'movie' | 'series', id: string): Promise<SubtitleOption[]> {
   const res = await fetch(`${SUBS}/subtitles/${type}/${id}.json`)
   if (!res.ok) return []
-  const json = (await res.json()) as { subtitles?: { lang: string; url: string }[] }
-  const seen = new Set<string>()
+  const json = (await res.json()) as {
+    subtitles?: { id: string | number; lang: string; url: string; releaseGroup?: string; subtitleFileName?: string }[]
+  }
+  const list = (json.subtitles ?? []).filter((s) => SUBTITLE_LANGS.includes(s.lang))
+  // Orden fijo: español primero, luego inglés
+  list.sort((a, b) => SUBTITLE_LANGS.indexOf(a.lang) - SUBTITLE_LANGS.indexOf(b.lang))
+  const counts: Record<string, number> = {}
   const out: SubtitleOption[] = []
-  for (const s of json.subtitles ?? []) {
-    if (seen.has(s.lang)) continue
-    seen.add(s.lang)
-    out.push({ lang: s.lang, label: LANG_LABEL[s.lang] ?? s.lang, url: s.url })
+  for (const s of list) {
+    counts[s.lang] = (counts[s.lang] ?? 0) + 1
+    const base = LANG_LABEL[s.lang] ?? s.lang
+    const detail = shortDetail(s) || `versión ${counts[s.lang]}`
+    out.push({ id: String(s.id), lang: s.lang, label: `${base} · ${detail}`, url: s.url })
   }
   return out
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ChevronDown, Compass, Film, FilterX, Search, Tv, X } from 'lucide-react'
+import { Compass, FilterX, Search, X } from 'lucide-react'
 import {
   CATALOGS,
   GENRE_LABEL,
@@ -12,38 +12,9 @@ import {
 import { useCatalogInfinite, useCatalogSearch } from '../hooks/rd'
 import { useSettings } from '../store/settings'
 import { PosterGrid } from '../components/Posters'
-import { CenterSpinner, EmptyState, ErrorBox, Select, Spinner, TopBar } from '../components/ui'
-
-const TYPES: { id: MediaType; label: string }[] = [
-  { id: 'movie', label: 'Películas' },
-  { id: 'series', label: 'Series' },
-]
+import { CenterSpinner, EmptyState, ErrorBox, MediaTypeSelect, Select, Spinner, TopBar } from '../components/ui'
 
 const isCatalog = (c?: string): c is CatalogId => !!c && c in CATALOGS
-
-/** Selector Películas / Series compacto, con icono, para la cabecera. */
-function TypeSelect({ value, onChange }: { value: MediaType; onChange: (t: MediaType) => void }) {
-  const Icon = value === 'movie' ? Film : Tv
-  return (
-    <label className="relative inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500/15 pr-2 pl-2.5 text-sm font-medium text-emerald-300 active:bg-emerald-500/25">
-      <Icon className="size-4" />
-      {TYPES.find((t) => t.id === value)?.label}
-      <ChevronDown className="size-4 opacity-70" />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as MediaType)}
-        aria-label="Tipo"
-        className="absolute inset-0 cursor-pointer opacity-0"
-      >
-        {TYPES.map((t) => (
-          <option key={t.id} value={t.id}>
-            {t.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  )
-}
 
 /** Explorar: /explore/:type/:catalog?genre=… — catálogo con filtros y scroll infinito. */
 export default function ExplorePage() {
@@ -52,6 +23,10 @@ export default function ExplorePage() {
   const navigate = useNavigate()
   const update = useSettings((s) => s.update)
   const type: MediaType = rawType === 'series' ? 'series' : 'movie'
+  // El tipo de la URL manda aquí y se guarda en ajustes para que Biblioteca use el mismo
+  useEffect(() => {
+    if (useSettings.getState().mediaType !== type) update({ mediaType: type })
+  }, [type, update])
   const catalog: CatalogId = isCatalog(rawCatalog) ? rawCatalog : 'top'
   const years = catalogYears()
   const genre = params.get('genre') ?? (catalog === 'year' ? years[0] : undefined)
@@ -140,7 +115,7 @@ export default function ExplorePage() {
         title="Explorar"
         right={
           <div className="mr-2">
-            <TypeSelect value={type} onChange={(t) => go({ type: t })} />
+            <MediaTypeSelect value={type} onChange={(t) => go({ type: t })} />
           </div>
         }
       >

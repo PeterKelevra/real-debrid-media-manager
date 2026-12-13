@@ -9,6 +9,9 @@
  *    Real-Debrid genere el enlace para tu IP y no para la de Cloudflare.
  *  - /dmm/api/stremio/links (solo GET) lista tus casts de DMM Cast, que DMM no
  *    expone a CORS. Es la única ruta de DMM que se reenvía.
+ *  - /stream?u=<enlace> (GET/HEAD, con Range) reenvía el archivo descargado de
+ *    Real-Debrid añadiendo CORS, para reproducirlo con libmedia. Solo acepta hosts
+ *    *.real-debrid.com por https.
  * No guarda nada: el token viaja en la cabecera Authorization y solo se reenvía.
  */
 
@@ -19,7 +22,7 @@ function corsHeaders(origin) {
   return {
     'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type, Range',
     'Access-Control-Expose-Headers': 'X-Total-Count',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -38,6 +41,31 @@ function isPublicIpv4(ip) {
   )
 }
 
+/** Devuelve solo los bytes [from, to] de un cuerpo que empieza en 0 (streaming, sin cargarlo entero). */
+function sliceBody(body, from, to) {
+  const reader = body.getReader()
+  let pos = 0
+  return new ReadableStream({
+    async pull(controller) {
+      const { done, value } = await reader.read()
+      if (done) return controller.close()
+      const start = pos
+      const end = pos + value.byteLength
+      pos = end
+      const s = Math.max(start, from)
+      const e = Math.min(end, to + 1)
+      if (s < e) controller.enqueue(value.subarray(s - start, e - start))
+      if (end > to) {
+        controller.close()
+        reader.cancel().catch(() => {})
+      }
+    },
+    cancel() {
+      reader.cancel().catch(() => {})
+    },
+  })
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -47,6 +75,51 @@ export default {
 
     if (!originOk) return new Response('Origin not allowed', { status: 403 })
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders(origin) })
+    if (url.pathname === '/stream') {
+      if (!['GET', 'HEAD'].includes(request.method)) return new Response('Method not allowed', { status: 405, headers: corsHeaders(origin) })
+      let target
+      try {
+        target = new URL(url.searchParams.get('u') ?? '')
+      } catch {
+        return new Response('Bad url', { status: 400, headers: corsHeaders(origin) })
+      }
+      const host = target.hostname
+      if (target.protocol !== 'https:' || !(host === 'real-debrid.com' || host.endsWith('.real-debrid.com'))) {
+        return new Response('Host not allowed', { status: 403, headers: corsHeaders(origin) })
+      }
+      const headers = new Headers()
+      const range = request.headers.get('Range')
+      if (range) headers.set('Range', range)
+      // Real-Debrid a veces responde 200 (archivo entero) a una petición con Range: se reintenta
+      let up = await fetch(target.toString(), { method: request.method, headers })
+      for (let i = 0; range && up.status === 200 && request.method === 'GET' && i < 2; i++) {
+        await up.body?.cancel()
+        up = await fetch(target.toString(), { method: request.method, headers })
+      }
+      const out = new Headers(corsHeaders(origin))
+      out.set('Access-Control-Expose-Headers', 'Content-Length, Content-Range, Accept-Ranges, Content-Type, X-Total-Count')
+      // Si sigue llegando 200 a un rango, se recorta el cuerpo y se responde 206 correcto
+      if (range && up.status === 200 && request.method === 'GET') {
+        const parsed = /^bytes=(\d+)-(\d*)$/.exec(range)
+        const total = Number(up.headers.get('Content-Length') ?? 0)
+        if (parsed && total > 0) {
+          const from = Number(parsed[1])
+          const to = Math.min(parsed[2] ? Number(parsed[2]) : total - 1, total - 1)
+          if (from <= to) {
+            out.set('Content-Type', up.headers.get('Content-Type') ?? 'application/octet-stream')
+            out.set('Accept-Ranges', 'bytes')
+            out.set('Content-Range', `bytes ${from}-${to}/${total}`)
+            out.set('Content-Length', String(to - from + 1))
+            return new Response(sliceBody(up.body, from, to), { status: 206, headers: out })
+          }
+        }
+      }
+      for (const h of ['Content-Type', 'Content-Length', 'Content-Range', 'Accept-Ranges', 'Last-Modified', 'ETag']) {
+        const v = up.headers.get(h)
+        if (v) out.set(h, v)
+      }
+      return new Response(up.body, { status: up.status, headers: out })
+    }
     if (url.pathname === '/dmm/api/stremio/links') {
       if (request.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: corsHeaders(origin) })
       const auth = request.headers.get('Authorization')
