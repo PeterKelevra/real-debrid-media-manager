@@ -114,6 +114,15 @@ export default function AccountPage() {
             options={PLAYERS.map((p) => ({ value: p.id, label: p.label }))}
             onChange={(v) => s.update({ player: v })}
           />
+          <p className="mt-4 mb-2 text-sm text-zinc-400">Reproductor dentro de la app</p>
+          <Segmented<'native' | 'libmedia'>
+            value={s.inAppPlayer}
+            options={[
+              { id: 'native', label: 'Del navegador' },
+              { id: 'libmedia', label: 'libmedia (prueba)' },
+            ]}
+            onChange={(v) => s.update({ inAppPlayer: v })}
+          />
         </Group>
 
         <Group title="Conexión con Real-Debrid">

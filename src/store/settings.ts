@@ -47,6 +47,8 @@ interface SettingsState {
   subtitleLang: string
   /** Orden de la biblioteca de carátulas. */
   libraryMetaSort: LibraryMetaSort
+  /** Reproductor dentro de la app: el del navegador (<video>) o libmedia (WASM, MKV y AC3/DTS). */
+  inAppPlayer: 'native' | 'libmedia'
   /** Última pestaña de la biblioteca de carátulas (películas o series). */
   libraryMetaType: 'movie' | 'series'
   /** Último texto de búsqueda en la biblioteca de carátulas. */
@@ -81,6 +83,7 @@ export const useSettings = create<SettingsState>()(
       mediafusionId: '',
       subtitleLang: '',
       libraryMetaSort: 'name',
+      inAppPlayer: 'native',
       libraryMetaType: 'movie',
       libraryMetaQuery: '',
       libraryMap: {},

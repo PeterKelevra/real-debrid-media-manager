@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, Copy, Download, ExternalLink, Library, Play, Trash2, Tv, Zap } from 'lucide-react'
@@ -153,6 +153,9 @@ function Step({ text }: { text: string }) {
   )
 }
 
+// libmedia (WASM) solo se descarga si el usuario lo activa
+const LibmediaPlayer = lazy(() => import('../components/LibmediaPlayer'))
+
 const NO_SUBS: SubtitleOption[] = []
 
 /** Subtítulos disponibles para el título (tt123 o tt123:temporada:episodio). */
@@ -184,6 +187,7 @@ function VideoPlayer({
   // Se recuerda el último idioma elegido: al cargar otro torrent se busca ese mismo idioma
   const subLang = useSettings((s) => s.subtitleLang)
   const setSubLang = (lang: string) => useSettings.getState().update({ subtitleLang: lang })
+  const inAppPlayer = useSettings((s) => s.inAppPlayer)
   const [subUrl, setSubUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!subLang) return setSubUrl(null)
@@ -238,6 +242,36 @@ function VideoPlayer({
     }
   }, [src, effective])
 
+  const subSelect = subs.length ? (
+    <label className="flex items-center gap-2 text-sm text-zinc-300">
+      <select
+        value={subLang}
+        onChange={(e) => setSubLang(e.target.value)}
+        aria-label="Subtítulos"
+        className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
+      >
+        <option value="">Sin subtítulos</option>
+        {subs.map((o) => (
+          <option key={o.lang} value={o.lang}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  ) : null
+
+  // Reproductor propio (libmedia): reproduce el archivo original (MKV, AC3/DTS) sin pasar por <video>
+  if (inAppPlayer === 'libmedia' && direct) {
+    return (
+      <div className="space-y-2">
+        <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
+          <LibmediaPlayer src={direct} subs={subs} lang={subLang} />
+        </Suspense>
+        {subSelect}
+      </div>
+    )
+  }
+
   return (
     <div className="space-y-2">
       <div className="relative -mx-4 aspect-video bg-black sm:mx-0 sm:overflow-hidden sm:rounded-2xl">
@@ -269,23 +303,7 @@ function VideoPlayer({
           </div>
         ) : null}
       </div>
-      {subs.length ? (
-        <label className="flex items-center gap-2 text-sm text-zinc-300">
-          <select
-            value={subLang}
-            onChange={(e) => setSubLang(e.target.value)}
-            aria-label="Subtítulos"
-            className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
-          >
-            <option value="">Sin subtítulos</option>
-            {subs.map((o) => (
-              <option key={o.lang} value={o.lang}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
+      {subSelect}
       {hls || hlsLoading ? (
         <div className="flex gap-2">
           <Chip active={effective === 'hls'} onClick={() => setMode('hls')}>

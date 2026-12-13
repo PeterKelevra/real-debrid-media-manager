@@ -45,6 +45,15 @@ export async function findSubtitles(type: 'movie' | 'series', id: string): Promi
   return out
 }
 
+/** Descarga un SRT y devuelve el contenido en WebVTT como archivo (para libmedia). */
+export async function subtitleVttFile(srtUrl: string): Promise<File> {
+  const res = await fetch(srtUrl)
+  if (!res.ok) throw new Error('No se pudo descargar el subtítulo')
+  const text = (await res.text()).replace(/^﻿/, '').replace(/\r/g, '')
+  const vtt = 'WEBVTT\n\n' + text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2')
+  return new File([vtt], 'subtitulo.vtt', { type: 'text/vtt' })
+}
+
 /** Descarga un SRT y devuelve una URL blob con el mismo contenido en WebVTT. */
 export async function subtitleBlobUrl(srtUrl: string): Promise<string> {
   const res = await fetch(srtUrl)
