@@ -6,3 +6,5 @@ dist
 .dev.vars
 .env
 .env.*
+# Fragmentos de libmedia copiados en la build (se generan desde node_modules)
+public/assets/*.avplayer.js

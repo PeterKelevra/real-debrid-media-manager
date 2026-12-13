@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "tsc && vite build",
+    "build": "node scripts/copy-libmedia-chunks.mjs && tsc && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc"
   },
