@@ -25,6 +25,8 @@ const EXTERNAL: { id: Player; label: string }[] = [
  */
 export default function PlayPage() {
   const [params] = useSearchParams()
+  // Subtítulo de búsqueda elegido en el reproductor (para pasarlo a los reproductores externos)
+  const [chosenSubUrl, setChosenSubUrl] = useState<string | undefined>()
   const hash = params.get('hash')?.toLowerCase() ?? ''
   const name = params.get('name') ?? undefined
   const subsId = params.get('imdb') ?? undefined
@@ -127,11 +129,18 @@ export default function PlayPage() {
           <Step text="Generando enlace…" />
         ) : (
           <>
-            <VideoPlayer direct={u.download} filename={u.filename} hls={hls} hlsLoading={!!u.streamable && transcode.isPending} subsId={subsId} />
+            <VideoPlayer
+              direct={u.download}
+              filename={u.filename}
+              hls={hls}
+              hlsLoading={!!u.streamable && transcode.isPending}
+              subsId={subsId}
+              onSubChange={setChosenSubUrl}
+            />
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
-            <ExternalActions url={u.download} />
+            <ExternalActions url={u.download} subUrl={chosenSubUrl} />
             <Link
               to={`/torrent/${info.id}`}
               className="flex items-center gap-2 text-sm text-zinc-400"
@@ -179,12 +188,15 @@ function VideoPlayer({
   hls,
   hlsLoading,
   subsId,
+  onSubChange,
 }: {
   direct: string
   filename: string
   hls?: string
   hlsLoading: boolean
   subsId?: string
+  /** Avisa del subtítulo de búsqueda elegido (su URL SRT), para los reproductores externos. */
+  onSubChange: (url: string | undefined) => void
 }) {
   const ref = useRef<HTMLVideoElement>(null)
   const subs = useSubtitleList(subsId)
@@ -195,6 +207,7 @@ function VideoPlayer({
   // Subtítulo elegido (id). null = automático: el primero del idioma recordado
   const [subId, setSubId] = useState<string | null>(null)
   const opt = subId === '' ? undefined : subs.find((o) => o.id === subId) ?? subs.find((o) => o.lang === subLang)
+  useEffect(() => onSubChange(opt?.url), [opt?.url, onSubChange])
   const [subUrl, setSubUrl] = useState<string | null>(null)
   useEffect(() => {
     if (!opt) return setSubUrl(null)
@@ -280,6 +293,7 @@ function VideoPlayer({
             subs={subs}
             lang={subLang}
             onLang={setSubLang}
+            onSubChange={onSubChange}
           />
         </Suspense>
       </div>
@@ -332,7 +346,7 @@ function VideoPlayer({
   )
 }
 
-function ExternalActions({ url }: { url: string }) {
+function ExternalActions({ url, subUrl }: { url: string; subUrl?: string }) {
   const preferred = useSettings((s) => s.player)
   // Solo se ofrecen los reproductores que existen en este sistema
   const os = platform()
@@ -358,7 +372,7 @@ function ExternalActions({ url }: { url: string }) {
           ))}
         </select>
         <a
-          href={playerUrl(choice, url)}
+          href={playerUrl(choice, url, subUrl)}
           target={choice === 'browser' ? '_blank' : undefined}
           rel="noreferrer"
           className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 active:bg-emerald-400"

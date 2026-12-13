@@ -86,12 +86,17 @@ export function platform(): 'ios' | 'android' | 'desktop' {
   return 'desktop'
 }
 
-export function playerUrl(player: Player, url: string): string {
+/**
+ * Enlace para abrir el archivo en un reproductor externo.
+ * `subUrl`: subtítulo de búsqueda elegido (SRT). Solo VLC en iOS lo recibe (parámetro `sub`, no oficial).
+ */
+export function playerUrl(player: Player, url: string, subUrl?: string): string {
   const enc = encodeURIComponent(url)
   const os = platform()
   switch (player) {
     case 'vlc':
-      if (os === 'ios') return `vlc-x-callback://x-callback-url/stream?url=${enc}`
+      if (os === 'ios')
+        return `vlc-x-callback://x-callback-url/stream?url=${enc}${subUrl ? `&sub=${encodeURIComponent(subUrl)}` : ''}`
       if (os === 'android') return `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end`
       return url
     case 'infuse':

@@ -33,6 +33,8 @@ interface Props {
   /** Idioma recordado: al cargar se elige el primer subtítulo de búsqueda de ese idioma. */
   lang: string
   onLang: (lang: string) => void
+  /** Avisa de la URL del subtítulo de búsqueda elegido (undefined si es embebido o ninguno). */
+  onSubChange?: (url: string | undefined) => void
 }
 
 /** Elección del selector: 'none', 'emb:<streamId>' (incluido en el archivo) o 'ext:<id>' (búsqueda). */
@@ -42,7 +44,7 @@ type Choice = string
  * Reproductor propio con libmedia (AVPlayer). El contenedor es un <div> normal:
  * "pantalla completa" es un modo expandido con CSS, así que iOS no cambia al reproductor del sistema.
  */
-export default function LibmediaPlayer({ src, ext, subs, lang, onLang }: Props) {
+export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<AVPlayer | null>(null)
   // stream de libmedia de cada subtítulo de búsqueda añadido a este reproductor (se añade una vez)
@@ -139,6 +141,11 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang }: Props) 
       const opt = subs.find((o) => o.lang === lang)
       return opt ? `ext:${opt.id}` : 'none'
     })()
+
+  useEffect(() => {
+    onSubChange?.(effective.startsWith('ext:') ? subs.find((o) => `ext:${o.id}` === effective)?.url : undefined)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effective, subs])
 
   // Aplica la elección. Añade el subtítulo de búsqueda la primera vez que se usa.
   useEffect(() => {
