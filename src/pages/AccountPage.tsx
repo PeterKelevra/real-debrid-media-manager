@@ -133,6 +133,7 @@ export default function AccountPage() {
           <LogOut className="size-4" /> Cerrar sesión
         </Button>
         <p className="text-center text-xs text-zinc-600">RD Media Manager · uso personal</p>
+        <p className="text-center text-[11px] text-zinc-700">Build {__BUILD_INFO__}</p>
       </div>
 
       <Sheet open={confirmLogout} onClose={() => setConfirmLogout(false)} title="¿Cerrar sesión?">
