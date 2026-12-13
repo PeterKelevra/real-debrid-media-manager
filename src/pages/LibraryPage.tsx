@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import {
   Search,
@@ -51,7 +51,7 @@ function matchesFilter(t: RdTorrent, f: LibraryFilter) {
   return tone === 'error'
 }
 
-export default function LibraryPage() {
+export default function LibraryPage({ header }: { header?: ReactNode } = {}) {
   const { data, isPending, error, refetch, isFetching } = useTorrents()
   const { libraryFilter, librarySort, update } = useSettings()
   const [query, setQuery] = useState('')
@@ -106,7 +106,7 @@ export default function LibraryPage() {
   return (
     <>
       <TopBar
-        title={selecting ? `${selected.size} seleccionados` : 'Biblioteca'}
+        title={selecting ? `${selected.size} seleccionados` : 'Archivos'}
         right={
           selecting ? (
             <Button variant="ghost" onClick={exitSelect}>
@@ -132,6 +132,7 @@ export default function LibraryPage() {
           )
         }
       >
+        {header}
         <div className="px-4 pb-2">
           <div className="flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-3">
             <Search className="size-4 shrink-0 text-zinc-500" />
@@ -282,7 +283,7 @@ function TorrentRow({
         )
       ) : null}
       <div className="min-w-0 flex-1">
-        <p className="line-clamp-2 text-[15px] leading-snug break-all text-zinc-100">{t.filename}</p>
+        <p className="line-clamp-2 text-[15px] leading-snug break-words text-zinc-100">{t.filename}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
           <StatusBadge status={t.status} />
           {casted ? <CastBadge /> : null}

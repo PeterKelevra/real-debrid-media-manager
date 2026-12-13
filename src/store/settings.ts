@@ -6,6 +6,7 @@ export type Player = 'browser' | 'vlc' | 'infuse' | 'outplayer' | 'mx' | 'nplaye
 export type LibrarySort = 'added' | 'name' | 'size'
 export type LibraryFilter = 'all' | 'downloaded' | 'active' | 'error'
 export type StreamSort = 'quality' | 'seeders' | 'size'
+export type LibraryMetaSort = 'name' | 'year' | 'rating'
 
 export interface CastRecord {
   hash: string
@@ -44,6 +45,10 @@ interface SettingsState {
   mediafusionId: string
   /** Último idioma de subtítulos elegido (código de OpenSubtitles, p. ej. spa). */
   subtitleLang: string
+  /** Orden de la biblioteca de carátulas. */
+  libraryMetaSort: LibraryMetaSort
+  /** Asociaciones manuales hash -> título (para torrents sin identificar). */
+  libraryMap: Record<string, { id: string; type: 'movie' | 'series'; label?: string }>
 
   setToken: (token: string | null) => void
   update: (patch: Partial<Omit<SettingsState, 'setToken' | 'update' | 'pushSearch' | 'logout' | 'addCast' | 'removeCast'>>) => void
@@ -71,6 +76,8 @@ export const useSettings = create<SettingsState>()(
       exploreTo: '/explore/movie/top',
       mediafusionId: '',
       subtitleLang: '',
+      libraryMetaSort: 'name',
+      libraryMap: {},
 
       setToken: (token) => set({ token }),
       update: (patch) => set(patch),

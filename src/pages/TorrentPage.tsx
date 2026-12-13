@@ -136,7 +136,7 @@ export default function TorrentPage() {
       />
 
       <section className="px-4 pt-4 pb-2">
-        <h2 className="text-lg leading-snug font-semibold break-all">{info.filename}</h2>
+        <h2 className="text-lg leading-snug font-semibold break-words">{info.filename}</h2>
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
           <StatusBadge status={info.status} />
           <span>{formatBytes(info.bytes)}</span>
@@ -250,7 +250,7 @@ export default function TorrentPage() {
                   <Icon className={cn('size-5 shrink-0', link ? 'text-emerald-400' : 'text-zinc-500')} />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm break-all text-zinc-100">{fileName(f.path)}</p>
+                  <p className="text-sm break-words text-zinc-100">{fileName(f.path)}</p>
                   <p className="mt-0.5 text-xs text-zinc-500">
                     {formatBytes(f.bytes)}
                     {f.path.split('/').length > 2 ? ` · ${f.path.split('/').slice(1, -1).join('/')}` : ''}
@@ -280,7 +280,7 @@ export default function TorrentPage() {
       ) : null}
 
       <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="¿Borrar este torrent?">
-        <p className="text-sm break-all text-zinc-400">{info.filename}</p>
+        <p className="text-sm break-words text-zinc-400">{info.filename}</p>
         <div className="mt-5 flex gap-2">
           <Button className="flex-1" onClick={() => setConfirmDelete(false)}>
             Cancelar
@@ -365,7 +365,7 @@ export function FileSheet({
   const title = target?.title ?? (target?.file ? fileName(target.file.path) : u?.filename)
 
   return (
-    <Sheet open={!!target} onClose={onClose} title={<span className="line-clamp-2 break-all">{title}</span>}>
+    <Sheet open={!!target} onClose={onClose} title={<span className="line-clamp-2 break-words">{title}</span>}>
       {unrestrict.isPending ? (
         <div className="flex items-center gap-3 py-6 text-sm text-zinc-400">
           <Spinner /> Generando enlace…

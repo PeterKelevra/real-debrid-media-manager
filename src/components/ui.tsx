@@ -356,3 +356,31 @@ export function Toaster() {
     document.body,
   )
 }
+
+/** Selector de dos o más opciones tipo pestaña. */
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T
+  onChange: (v: T) => void
+  options: { id: T; label: string }[]
+}) {
+  return (
+    <div className="flex rounded-xl bg-zinc-950 p-1">
+      {options.map((o) => (
+        <button
+          key={o.id}
+          onClick={() => onChange(o.id)}
+          className={cn(
+            'min-h-10 flex-1 rounded-lg text-sm transition',
+            value === o.id ? 'bg-zinc-700 font-medium text-white' : 'text-zinc-400',
+          )}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}

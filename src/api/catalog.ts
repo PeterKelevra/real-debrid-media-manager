@@ -234,3 +234,22 @@ export async function imdbFromOriginalName(original: string): Promise<string | n
   )
   return ids.size === 1 ? [...ids][0] : null
 }
+
+/**
+ * Título de una biblioteca a partir del nombre del torrent. Solo acepta una coincidencia
+ * exacta (título normalizado y año si el nombre lo trae) y única; si no, devuelve null.
+ */
+export async function identifyTorrentName(name: string): Promise<MetaPreview | null> {
+  const clean = name.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ')
+  const title = clean.split(/\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|[[(]/i)[0].trim()
+  if (!title) return null
+  const year = clean.match(/\b((?:19|20)\d{2})\b/)?.[1]
+  const found = await searchCatalog(title)
+  const hits = new Map<string, MetaPreview>()
+  for (const m of found) {
+    if (normTitle(m.name) !== normTitle(title)) continue
+    if (year && !(m.releaseInfo ?? '').startsWith(year)) continue
+    hits.set(`${m.type}:${m.id}`, m)
+  }
+  return hits.size === 1 ? [...hits.values()][0] : null
+}

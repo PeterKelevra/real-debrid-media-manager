@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react'
+import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Download, Search, X, RefreshCw, Trash2, Play, Copy, Share2, Tv } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { rd, type RdDownload } from '../api/realdebrid'
@@ -9,7 +9,7 @@ import { rdDate, copyText, formatBytes, playerUrl, shareOrCopy, timeAgo, cn } fr
 import { Button, CenterSpinner, EmptyState, ErrorBox, Sheet, SheetAction, Spinner, TopBar } from '../components/ui'
 import { SwipeRow } from '../components/SwipeRow'
 
-export default function DownloadsPage() {
+export default function DownloadsPage({ header }: { header?: ReactNode } = {}) {
   const { data, isPending, error, refetch, isFetching } = useDownloads()
   const [query, setQuery] = useState('')
   const dq = useDeferredValue(query)
@@ -48,6 +48,7 @@ export default function DownloadsPage() {
           </>
         }
       >
+        {header}
         <div className="px-4 pb-3">
           <div className="flex h-11 items-center gap-2 rounded-xl bg-zinc-900 px-3">
             <Search className="size-4 shrink-0 text-zinc-500" />
@@ -79,7 +80,7 @@ export default function DownloadsPage() {
           {list.map((d) => (
             <SwipeRow key={d.id} onOpen={() => setPicked(d)} onDelete={(onError) => del.mutate(d.id, { onError })}>
               <div className="min-w-0 flex-1">
-                <p className="line-clamp-2 text-[15px] leading-snug break-all">{d.filename}</p>
+                <p className="line-clamp-2 text-[15px] leading-snug break-words">{d.filename}</p>
                 <p className="mt-1 text-xs text-zinc-500">
                   {formatBytes(d.filesize)} · {d.host} · {timeAgo(rdDate(d.generated))}
                 </p>
@@ -130,7 +131,7 @@ function DownloadSheet({ d, onClose }: { d: RdDownload | null; onClose: () => vo
   const linkCls = 'flex w-full items-center gap-4 rounded-xl px-2 py-3 text-zinc-100 active:bg-zinc-800'
 
   return (
-    <Sheet open={!!d} onClose={onClose} title={<span className="line-clamp-2 break-all">{d?.filename}</span>}>
+    <Sheet open={!!d} onClose={onClose} title={<span className="line-clamp-2 break-words">{d?.filename}</span>}>
       {d ? (
         <div className="pb-2">
           <a href={playerUrl(player, d.download)} target="_blank" rel="noreferrer" className={linkCls}>

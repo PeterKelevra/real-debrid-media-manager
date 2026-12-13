@@ -78,14 +78,22 @@ export function pickFiles(files: RdTorrentFile[], mode: 'videos' | 'all'): numbe
 
 export const fileName = (path: string) => path.split('/').pop() || path
 
+/** Sistema en el que se usa la web: los esquemas de reproductores dependen de él. */
+export function platform(): 'ios' | 'android' | 'desktop' {
+  const ua = navigator.userAgent
+  if (/iPad|iPhone|iPod/.test(ua)) return 'ios'
+  if (/Android/.test(ua)) return 'android'
+  return 'desktop'
+}
+
 export function playerUrl(player: Player, url: string): string {
   const enc = encodeURIComponent(url)
-  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+  const os = platform()
   switch (player) {
     case 'vlc':
-      return isIOS
-        ? `vlc-x-callback://x-callback-url/stream?url=${enc}`
-        : `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end`
+      if (os === 'ios') return `vlc-x-callback://x-callback-url/stream?url=${enc}`
+      if (os === 'android') return `intent:${url}#Intent;package=org.videolan.vlc;type=video/*;end`
+      return url
     case 'infuse':
       return `infuse://x-callback-url/play?url=${enc}`
     case 'outplayer':
@@ -93,7 +101,7 @@ export function playerUrl(player: Player, url: string): string {
     case 'nplayer':
       return `nplayer-${url}`
     case 'mx':
-      return `intent:${url}#Intent;package=com.mxtech.videoplayer.ad;type=video/*;end`
+      return os === 'android' ? `intent:${url}#Intent;package=com.mxtech.videoplayer.ad;type=video/*;end` : url
     default:
       return url
   }

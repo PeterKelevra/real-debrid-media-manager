@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { NavLink, Outlet } from 'react-router'
-import { Library, Search, Download, UserRound, Compass } from 'lucide-react'
+import { Library, Search, FolderOpen, UserRound, Compass } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { autoSyncCasts } from '../hooks/cast'
 
@@ -8,7 +8,7 @@ const TABS = [
   { to: '/', label: 'Biblioteca', icon: Library, end: true },
   { to: '/explore', label: 'Explorar', icon: Compass },
   { to: '/search', label: 'Buscar', icon: Search },
-  { to: '/downloads', label: 'Descargas', icon: Download },
+  { to: '/fuentes', label: 'Fuentes', icon: FolderOpen },
   { to: '/account', label: 'Cuenta', icon: UserRound },
 ]
 

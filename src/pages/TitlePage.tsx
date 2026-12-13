@@ -355,64 +355,70 @@ function Streams({
             const inLib = library.get(r.hash)
             const loading = pendingHash === r.hash
             return (
-              <li key={r.hash} className="relative rounded-2xl bg-zinc-900 p-3">
-                {r.cachedHint ? (
-                  <span
-                    title="En caché de Real-Debrid"
-                    aria-label="En caché de Real-Debrid"
-                    className={`absolute top-2 ${inLib ? 'right-11' : 'right-2'} flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400`}
-                  >
-                    <Zap className="size-4" />
-                  </span>
-                ) : null}
-                {inLib ? (
-                  <button
-                    onClick={() => setToDelete(inLib)}
-                    aria-label="Borrar torrent"
-                    title="Borrar torrent"
-                    className="absolute top-2 right-2 flex size-7 items-center justify-center rounded-lg bg-red-500/15 text-red-400 active:bg-red-500/25"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                ) : null}
-                <button onClick={() => setPicked(r)} className="block w-full text-left">
+              <li key={r.hash} className="rounded-2xl bg-zinc-900 p-3">
+                <div className="flex items-start gap-2">
+                  <button onClick={() => setPicked(r)} className="block min-w-0 flex-1 text-left">
                   <p
-                    className={`line-clamp-3 text-[13px] leading-snug break-words text-zinc-200 ${r.cachedHint && inLib ? 'pr-16' : r.cachedHint || inLib ? 'pr-8' : ''}`}
+                    className="line-clamp-3 text-[13px] leading-snug break-words text-zinc-200"
                   >
                     {r.title}
                   </p>
-                  <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
-                    <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-200">
-                      {r.quality}
-                    </span>
-                    {r.sizeLabel ? (
-                      <span className="flex items-center gap-1">
-                        <HardDrive className="size-3" /> {r.sizeLabel}
-                      </span>
-                    ) : null}
-                    <span className="flex items-center gap-1">
-                      <Users className="size-3" /> {r.seeders}
-                    </span>
-                    {r.source ? <span>{r.source}</span> : null}
-                    {r.languages ? <span>{r.languages}</span> : null}
-                  </p>
-                  {inLib || castHashes.has(r.hash) ? (
-                    <div className="flex shrink-0 justify-end gap-1.5">
-                      {inLib && inLib.status !== 'downloaded' ? (
-                        isActiveStatus(inLib.status) ? (
-                          <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-400">
-                            {STATUS_LABEL[inLib.status]} {Math.round(inLib.progress)}%
-                          </span>
-                        ) : (
-                          <StatusBadge status={inLib.status} />
-                        )
+                  </button>
+                  {r.cachedHint || inLib ? (
+                    <div className="flex shrink-0 items-start gap-1">
+                      {r.cachedHint ? (
+                        <span
+                          title="En caché de Real-Debrid"
+                          aria-label="En caché de Real-Debrid"
+                          className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400"
+                        >
+                          <Zap className="size-4" />
+                        </span>
                       ) : null}
-                      {castHashes.has(r.hash) ? <CastBadge /> : null}
+                      {inLib ? (
+                        <button
+                          onClick={() => setToDelete(inLib)}
+                          aria-label="Borrar torrent"
+                          title="Borrar torrent"
+                          className="flex size-7 items-center justify-center rounded-lg bg-red-500/15 text-red-400 active:bg-red-500/25"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      ) : null}
                     </div>
                   ) : null}
-                  </div>
-                </button>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2">
+                <p className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-500">
+                <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-200">
+                {r.quality}
+                </span>
+                {r.sizeLabel ? (
+                <span className="flex items-center gap-1">
+                <HardDrive className="size-3" /> {r.sizeLabel}
+                </span>
+                ) : null}
+                <span className="flex items-center gap-1">
+                <Users className="size-3" /> {r.seeders}
+                </span>
+                {r.source ? <span>{r.source}</span> : null}
+                {r.languages ? <span>{r.languages}</span> : null}
+                </p>
+                {inLib || castHashes.has(r.hash) ? (
+                <div className="flex shrink-0 justify-end gap-1.5">
+                {inLib && inLib.status !== 'downloaded' ? (
+                isActiveStatus(inLib.status) ? (
+                <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-400">
+                {STATUS_LABEL[inLib.status]} {Math.round(inLib.progress)}%
+                </span>
+                ) : (
+                <StatusBadge status={inLib.status} />
+                )
+                ) : null}
+                {castHashes.has(r.hash) ? <CastBadge /> : null}
+                </div>
+                ) : null}
+                </div>
                 <div className="mt-3 flex gap-2 border-t border-white/5 pt-3">
                   <CardAction icon={<Play className="size-4" />} label="Ver" onClick={() => play(r)} />
                   {castEnabled ? (
@@ -450,7 +456,7 @@ function Streams({
         </ul>
       )}
 
-      <Sheet open={!!picked} onClose={() => setPicked(null)} title={<span className="line-clamp-2 break-all">{picked?.title}</span>}>
+      <Sheet open={!!picked} onClose={() => setPicked(null)} title={<span className="line-clamp-2 break-words">{picked?.title}</span>}>
         {picked ? (
           <div className="pb-2">
             <SheetAction
@@ -530,7 +536,7 @@ function Streams({
         ) : null}
       </Sheet>
       <Sheet open={!!toDelete} onClose={() => setToDelete(null)} title="¿Borrar de Real-Debrid?">
-        <p className="text-sm break-all text-zinc-400">{toDelete?.filename}</p>
+        <p className="text-sm break-words text-zinc-400">{toDelete?.filename}</p>
         {toDelete && castHashes.has(toDelete.hash.toLowerCase()) ? (
           <p className="mt-2 text-xs text-amber-300">Está enviado a DMM Cast: dejará de reproducirse en Stremio.</p>
         ) : null}

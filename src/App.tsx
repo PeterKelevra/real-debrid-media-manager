@@ -3,11 +3,11 @@ import { useSettings } from './store/settings'
 import { Toaster } from './components/ui'
 import Layout from './components/Layout'
 import LoginPage from './pages/LoginPage'
-import LibraryPage from './pages/LibraryPage'
+import BibliotecaPage from './pages/BibliotecaPage'
+import FuentesPage from './pages/FuentesPage'
 import TorrentPage from './pages/TorrentPage'
 import SearchPage from './pages/SearchPage'
 import TitlePage from './pages/TitlePage'
-import DownloadsPage from './pages/DownloadsPage'
 import AccountPage from './pages/AccountPage'
 import PlayPage from './pages/PlayPage'
 import ExplorePage from './pages/ExplorePage'
@@ -27,13 +27,14 @@ export default function App() {
       {token ? (
         <Routes>
           <Route element={<Layout />}>
-            <Route index element={<LibraryPage />} />
+            <Route index element={<BibliotecaPage />} />
             <Route path="torrent/:id" element={<TorrentPage />} />
             <Route path="explore" element={<ExploreEntry />} />
             <Route path="explore/:type/:catalog" element={<ExplorePage />} />
             <Route path="search" element={<SearchPage />} />
             <Route path="title/:type/:id" element={<TitlePage />} />
-            <Route path="downloads" element={<DownloadsPage />} />
+            <Route path="fuentes" element={<FuentesPage />} />
+            <Route path="downloads" element={<Navigate to="/fuentes?tab=descargas" replace />} />
             <Route path="account" element={<AccountPage />} />
             <Route path="cast" element={<CastPage />} />
             <Route path="play" element={<PlayPage />} />

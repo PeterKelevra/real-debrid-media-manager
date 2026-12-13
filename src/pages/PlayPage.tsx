@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, Copy, Download, ExternalLink, Library, Trash2, Tv, Zap } from 'lucide-react'
+import { ArrowLeft, Ban, Copy, Download, ExternalLink, Library, Play, Trash2, Tv, Zap } from 'lucide-react'
 import { rd, magnetFromHash, RdError, type RdTorrent } from '../api/realdebrid'
 import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type Player } from '../store/settings'
 import { toast } from '../store/toast'
 import { findSubtitles, subtitleBlobUrl, type SubtitleOption } from '../api/subtitles'
-import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
+import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, platform, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
 import { Button, Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
 
 const EXTERNAL: { id: Player; label: string }[] = [
@@ -93,7 +93,7 @@ export default function PlayPage() {
     <>
       <TopBar back title="Reproducir" />
       <div className="space-y-4 p-4">
-        <p className="text-sm leading-snug break-all text-zinc-300">{title}</p>
+        <p className="text-sm leading-snug break-words text-zinc-300">{title}</p>
 
         {error instanceof RdError && error.code === 35 ? (
           <BlockedFile torrentId={ensure.data} />
@@ -136,7 +136,7 @@ export default function PlayPage() {
               to={`/torrent/${info.id}`}
               className="flex items-center gap-2 text-sm text-zinc-400"
             >
-              <Library className="size-4" /> Ver el torrent en la biblioteca
+              <Library className="size-4" /> Ver detalle del torrent
             </Link>
           </>
         )}
@@ -302,27 +302,50 @@ function VideoPlayer({
 
 function ExternalActions({ url }: { url: string }) {
   const preferred = useSettings((s) => s.player)
-  const players = [...EXTERNAL].sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred))
+  // Solo se ofrecen los reproductores que existen en este sistema
+  const os = platform()
+  const supported: Player[] = os === 'ios' ? ['vlc', 'infuse', 'outplayer', 'nplayer'] : os === 'android' ? ['vlc', 'mx', 'infuse'] : []
+  const options: { id: Player; label: string }[] = [...EXTERNAL.filter((e) => supported.includes(e.id)), { id: 'browser', label: 'Navegador' }]
+  const [choice, setChoice] = useState<Player>(supported.includes(preferred) ? preferred : 'browser')
   const btn =
     'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-zinc-800 px-3 text-sm active:bg-zinc-700'
   return (
     <div className="space-y-2">
-      <p className="text-xs font-medium text-zinc-400">Abrir en</p>
-      <div className="grid grid-cols-3 gap-2">
-        {players.map((p) => (
-          <a
-            key={p.id}
-            href={playerUrl(p.id, url)}
-            className={cn(btn, p.id === preferred && 'bg-emerald-500 font-semibold text-zinc-950 active:bg-emerald-400')}
-          >
-            {p.label}
-          </a>
-        ))}
-      </div>
-      <div className="grid grid-cols-3 gap-2">
-        <a href={url} target="_blank" rel="noreferrer" className={btn}>
-          <ExternalLink className="size-4" /> Navegador
+      {os === 'desktop' ? null : (
+      <div className="flex gap-2">
+        <select
+          value={choice}
+          onChange={(e) => setChoice(e.target.value as Player)}
+          aria-label="Reproductor"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-white/10 bg-zinc-900 px-3 text-zinc-100 outline-none"
+        >
+          {options.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <a
+          href={playerUrl(choice, url)}
+          target={choice === 'browser' ? '_blank' : undefined}
+          rel="noreferrer"
+          className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-4 text-sm font-semibold text-zinc-950 active:bg-emerald-400"
+        >
+          <Play className="size-4" /> Abrir
         </a>
+      </div>
+      )}
+      <div className={cn('grid gap-2', os === 'desktop' ? 'grid-cols-3' : 'grid-cols-2')}>
+        {os === 'desktop' ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-sm font-semibold text-zinc-950 active:bg-emerald-400"
+          >
+            <ExternalLink className="size-4" /> Abrir en navegador
+          </a>
+        ) : null}
         <a href={url} download className={btn}>
           <Download className="size-4" /> Bajar
         </a>

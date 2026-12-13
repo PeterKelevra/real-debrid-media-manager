@@ -4,7 +4,7 @@ import { LogOut, Crown, ExternalLink } from 'lucide-react'
 import { useUser, useTorrents } from '../hooks/rd'
 import { useSettings, type FileSelection, type Player } from '../store/settings'
 import { formatBytes, formatDate, cn } from '../lib/utils'
-import { Button, ErrorBox, Select, Sheet, Spinner, TopBar } from '../components/ui'
+import { Button, ErrorBox, Segmented, Select, Sheet, Spinner, TopBar } from '../components/ui'
 import { CastSection } from '../components/CastSection'
 import { ProxySetting } from '../components/ProxySetting'
 
@@ -161,32 +161,6 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   )
 }
 
-function Segmented<T extends string>({
-  value,
-  onChange,
-  options,
-}: {
-  value: T
-  onChange: (v: T) => void
-  options: { id: T; label: string }[]
-}) {
-  return (
-    <div className="flex rounded-xl bg-zinc-950 p-1">
-      {options.map((o) => (
-        <button
-          key={o.id}
-          onClick={() => onChange(o.id)}
-          className={cn(
-            'min-h-10 flex-1 rounded-lg text-sm transition',
-            value === o.id ? 'bg-zinc-700 font-medium text-white' : 'text-zinc-400',
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
-  )
-}
 
 function Toggle({
   checked,
