@@ -56,7 +56,7 @@ function LibraryCard({ entry, onEdit, casted, offline }: { entry: Entry; onEdit:
           <span
             title="Disponible sin conexión"
             aria-label="Disponible sin conexión"
-            className="pointer-events-none absolute top-1 left-1 flex size-7 items-center justify-center rounded-full bg-emerald-500/80 text-white"
+            className="pointer-events-none absolute bottom-1 right-9 flex size-7 items-center justify-center rounded-full bg-emerald-500/80 text-white"
           >
             <HardDrive className="size-3.5" />
           </span>
