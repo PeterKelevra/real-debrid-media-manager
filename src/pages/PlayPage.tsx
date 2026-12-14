@@ -135,6 +135,7 @@ export default function PlayPage() {
               hls={hls}
               hlsLoading={!!u.streamable && transcode.isPending}
               subsId={subsId}
+              resumeKey={`${u.filename}|${u.filesize}`}
               onSubChange={setChosenSubUrl}
             />
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
@@ -188,6 +189,7 @@ function VideoPlayer({
   hls,
   hlsLoading,
   subsId,
+  resumeKey,
   onSubChange,
 }: {
   direct: string
@@ -195,6 +197,8 @@ function VideoPlayer({
   hls?: string
   hlsLoading: boolean
   subsId?: string
+  /** Clave del archivo para recordar el punto donde se dejó. */
+  resumeKey: string
   /** Avisa del subtítulo de búsqueda elegido (su URL SRT), para los reproductores externos. */
   onSubChange: (url: string | undefined) => void
 }) {
@@ -295,6 +299,7 @@ function VideoPlayer({
             lang={subLang}
             memoKey={subKey}
             onMemo={setSubMemo}
+            resumeKey={resumeKey}
             onSubChange={onSubChange}
           />
         </Suspense>

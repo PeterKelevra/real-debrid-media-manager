@@ -3,7 +3,20 @@ import AVPlayer, { Events } from '@libmedia/avplayer'
 import { Captions, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
+import { useSettings } from '../store/settings'
 import { Spinner } from './ui'
+
+/** Cada cuánto se guarda el punto donde se va viendo (ms). */
+const PROGRESS_STEP = 5_000
+
+/** Guarda el punto de un archivo; si ya casi se acabó (o no se llegó a empezar), lo olvida. */
+function saveProgress(key: string, ms: number, total: number) {
+  const st = useSettings.getState()
+  const next = { ...st.playProgress }
+  if (ms < PROGRESS_STEP || (total > 0 && ms > total - 30_000)) delete next[key]
+  else next[key] = Math.round(ms)
+  st.update({ playProgress: next })
+}
 
 // Cola global: serializa la creación y destrucción de reproductores (ver el efecto de ciclo de vida)
 let queue: Promise<void> = Promise.resolve()
@@ -44,6 +57,8 @@ interface Props {
   memoKey: string
   /** Guarda la elección: clave de la pista e idioma. */
   onMemo: (key: string, lang: string) => void
+  /** Clave del archivo para recordar el punto donde se dejó (nombre|tamaño). */
+  resumeKey: string
   /** Avisa de la URL del subtítulo de búsqueda elegido (undefined si es embebido o ninguno). */
   onSubChange?: (url: string | undefined) => void
 }
@@ -55,7 +70,7 @@ type Choice = string
  * Reproductor propio con libmedia (AVPlayer). El contenedor es un <div> normal:
  * "pantalla completa" es un modo expandido con CSS, así que iOS no cambia al reproductor del sistema.
  */
-export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, onSubChange }: Props) {
+export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, resumeKey, onSubChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<AVPlayer | null>(null)
   // stream de libmedia de cada subtítulo de búsqueda añadido a este reproductor (se añade una vez)
@@ -86,6 +101,10 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     if (!container) return
     let disposed = false
     let player: AVPlayer | null = null
+    // Punto donde se va (para guardarlo al salir); se guarda cada PROGRESS_STEP mientras se reproduce
+    let lastPos = 0
+    let lastSave = 0
+    let total = 0
     setReady(false)
     setError(null)
     setLoading(true)
@@ -104,7 +123,15 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
       // El icono de Play/Pausa sigue lo que pide el usuario; libmedia puede cambiar de estado por su cuenta
       // (p. ej. sin audio), así que solo el final del vídeo lo cambia
       p.on(Events.ENDED, () => setPlaying(false))
-      p.on(Events.TIME, (pts: bigint) => setTime(Number(pts)))
+      p.on(Events.TIME, (pts: bigint) => {
+        const ms = Number(pts)
+        setTime(ms)
+        lastPos = ms
+        if (Date.now() - lastSave > PROGRESS_STEP) {
+          lastSave = Date.now()
+          saveProgress(resumeKey, ms, total)
+        }
+      })
       p.on(Events.ERROR, (e: Error) => {
         console.error('[libmedia] error', e)
         setError(e.message)
@@ -113,7 +140,14 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
       p.load(src, ext ? { ext } : undefined)
         .then(() => {
           if (disposed) return
-          setDuration(Number(p.getDuration()))
+          total = Number(p.getDuration())
+          setDuration(total)
+          // Vuelve al punto donde se dejó (sin reproducir: el play lo pulsa el usuario)
+          const start = useSettings.getState().playProgress[resumeKey] ?? 0
+          if (start > PROGRESS_STEP) {
+            setTime(start)
+            p.seek(BigInt(Math.round(start))).catch(() => {})
+          }
           // Pistas que trae el propio archivo (antes de añadir las de búsqueda)
           setEmbedded(
             p
@@ -142,11 +176,12 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     return () => {
       disposed = true
       playerRef.current = null
+      if (lastPos > 0) saveProgress(resumeKey, lastPos, total)
       queue = queue.then(async () => {
         if (player) await player.destroy().catch(() => {})
       })
     }
-  }, [src, ext])
+  }, [src, ext, resumeKey])
 
   // Elección efectiva: la del usuario o, si no la hay, la pista del idioma recordado
   // (primero las del archivo, luego las de búsqueda). Antes de estar listo no se elige nada.

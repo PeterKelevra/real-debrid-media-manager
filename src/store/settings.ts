@@ -47,6 +47,8 @@ interface SettingsState {
   subtitleLang: string
   /** Pista concreta elegida en el reproductor libmedia (clave de la pista, o 'none'). */
   subtitleKey: string
+  /** Punto donde se dejó cada archivo (clave nombre|tamaño → milisegundos). */
+  playProgress: Record<string, number>
   /** Orden de la biblioteca de carátulas. */
   libraryMetaSort: LibraryMetaSort
   /** Tipo compartido por Biblioteca y Explorar (películas o series). */
@@ -83,6 +85,7 @@ export const useSettings = create<SettingsState>()(
       mediafusionId: '',
       subtitleLang: '',
       subtitleKey: '',
+      playProgress: {},
       libraryMetaSort: 'name',
       mediaType: 'movie',
       libraryMetaQuery: '',
