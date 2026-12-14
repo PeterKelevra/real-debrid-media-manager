@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router'
-import { Download, Loader2, AlertCircle, Trash2, X } from 'lucide-react'
+import { Download, Loader2, AlertCircle, Trash2 } from 'lucide-react'
 import { SwipeRow } from '../components/SwipeRow'
-import { EmptyState, ProgressBar, Sheet, SheetAction, TopBar } from '../components/ui'
+import { Button, EmptyState, ProgressBar, Sheet, TopBar } from '../components/ui'
 import { useState } from 'react'
 import { cancelOfflineDownload, removeOffline, useOfflineProgress } from '../offline/store'
 import { useSettings } from '../store/settings'
@@ -106,12 +106,14 @@ export default function DescargasPage() {
 
       <Sheet open={!!toRemove} onClose={() => setToRemove(null)} title={toRemove?.running ? '¿Cancelar la descarga?' : '¿Borrar la descarga?'}>
         <p className="mb-2 text-sm break-words text-zinc-400">{toRemove?.title}</p>
-        <SheetAction danger icon={<Trash2 className="size-5" />} onClick={confirmRemove}>
-          {toRemove?.running ? 'Cancelar descarga' : 'Borrar del dispositivo'}
-        </SheetAction>
-        <SheetAction icon={<X className="size-5" />} onClick={() => setToRemove(null)}>
-          Cancelar
-        </SheetAction>
+        <div className="mt-4 flex gap-2">
+          <Button variant="danger" className="flex-1" onClick={confirmRemove}>
+            <Trash2 className="size-4" /> {toRemove?.running ? 'Cancelar descarga' : 'Borrar'}
+          </Button>
+          <Button className="flex-1" onClick={() => setToRemove(null)}>
+            Cancelar
+          </Button>
+        </div>
       </Sheet>
     </>
   )
