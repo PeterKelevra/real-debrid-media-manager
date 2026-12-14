@@ -9,6 +9,7 @@ import { useLibraryMeta } from '../hooks/libraryMeta'
 import { guessTitle } from '../components/ImdbPicker'
 import { useSettings, type LibraryMetaSort } from '../store/settings'
 import { fileName, isVideo } from '../lib/utils'
+import { useOfflineProgress } from '../offline/store'
 import { CenterSpinner, EmptyState, ErrorBox, MediaTypeSelect, Sheet, SortSelect, TopBar } from '../components/ui'
 
 const SORTS: { id: LibraryMetaSort; label: string }[] = [
@@ -36,7 +37,20 @@ function sortEntries(list: Entry[], sort: LibraryMetaSort): Entry[] {
   return arr.sort((a, b) => year(b) - year(a))
 }
 
-function LibraryCard({ entry, onEdit, casted, offline }: { entry: Entry; onEdit: (e: Entry) => void; casted: boolean; offline: boolean }) {
+function LibraryCard({
+  entry,
+  onEdit,
+  casted,
+  offline,
+  downloading,
+}: {
+  entry: Entry
+  onEdit: (e: Entry) => void
+  casted: boolean
+  offline: boolean
+  /** Porcentaje de una descarga sin conexión en curso de este torrent. */
+  downloading?: number
+}) {
   const m = entry.meta
   return (
     <div>
@@ -52,7 +66,14 @@ function LibraryCard({ entry, onEdit, casted, offline }: { entry: Entry; onEdit:
             <Cast className="size-3.5" />
           </span>
         ) : null}
-        {offline ? (
+        {downloading !== undefined ? (
+          <span
+            aria-label={`Descargando ${downloading}%`}
+            className="pointer-events-none absolute bottom-1 right-9 flex h-7 min-w-7 items-center justify-center rounded-full bg-emerald-500/90 px-1.5 text-[11px] font-semibold tabular-nums text-white"
+          >
+            {downloading}%
+          </span>
+        ) : offline ? (
           <span
             title="Disponible sin conexión"
             aria-label="Disponible sin conexión"
@@ -102,6 +123,16 @@ export default function BibliotecaPage() {
   // Torrents que tienen algún archivo descargado para ver sin conexión (clave = hash|archivo)
   const offline = useSettings((st) => st.offline)
   const offlineHashes = useMemo(() => new Set(Object.keys(offline).map((k) => k.split('|')[0])), [offline])
+  // Porcentaje de las descargas en curso, por torrent (hash)
+  const active = useOfflineProgress((st) => st.active)
+  const downloadingPct = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const [k, d] of Object.entries(active)) {
+      if (d.error || !d.size) continue
+      m.set(k.split('|')[0], Math.round((d.received / d.size) * 100))
+    }
+    return m
+  }, [active])
   const items = useLibraryMeta(data ?? [])
 
   // Asociaciones por archivo (hash|fileId): cada archivo de una colección es un título
@@ -258,6 +289,7 @@ export default function BibliotecaPage() {
                     onEdit={onEdit}
                     casted={castedHashes.has(e.torrent.hash.toLowerCase())}
                     offline={offlineHashes.has(e.torrent.hash.toLowerCase())}
+                    downloading={downloadingPct.get(e.torrent.hash.toLowerCase())}
                   />
                 </li>
               ))}
