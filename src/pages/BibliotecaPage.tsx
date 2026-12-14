@@ -126,7 +126,7 @@ export default function BibliotecaPage() {
     if (torrent && m) {
       // Cada archivo se reproduce directamente, con su id de IMDb para los subtítulos
       const fileId = k.split('|')[1]
-      const link = `/play?id=${torrent.id}&hash=${torrent.hash.toLowerCase()}&file=${fileId}&imdb=${encodeURIComponent(mp.id)}`
+      const link = `/play/${torrent.hash.toLowerCase()}/${fileId}?imdb=${encodeURIComponent(mp.id)}`
       fileEntries.push({ key: `f:${k}`, meta: { ...m, id: mp.id, type: mp.type }, link, torrent, fileId: Number(fileId) })
     }
   })

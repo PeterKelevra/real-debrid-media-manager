@@ -78,7 +78,7 @@ export default function TorrentPage() {
       const found = await imdbFromOriginalName(info.original_filename).catch(() => null)
       if (found) imdb = subsIdFromPick(found, f.path)
     }
-    navigate(`/play?id=${info.id}&hash=${info.hash.toLowerCase()}&file=${f.id}${imdb ? `&imdb=${encodeURIComponent(imdb)}` : ''}`)
+    navigate(`/play/${info.hash.toLowerCase()}/${f.id}${imdb ? `?imdb=${encodeURIComponent(imdb)}` : ''}`)
   }
   const cast = useCastTorrent()
   const [pickImdb, setPickImdb] = useState(false)
@@ -464,7 +464,7 @@ export function FileSheet({
                   const found = await imdbFromOriginalName(originalName).catch(() => null)
                   if (found) imdb = subsIdFromPick(found, path)
                 }
-                navigate(`/play?id=${torrentId}${hash ? `&hash=${hash.toLowerCase()}` : ''}&file=${target.file!.id}${imdb ? `&imdb=${encodeURIComponent(imdb)}` : ''}`)
+                navigate(`/play/${(hash ?? '').toLowerCase()}/${target.file!.id}${imdb ? `?imdb=${encodeURIComponent(imdb)}` : ''}`)
               }}
             >
               Ver aquí
