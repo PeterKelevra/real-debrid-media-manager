@@ -203,6 +203,8 @@ function VideoPlayer({
   // Se recuerda el último idioma elegido: al cargar otro torrent se busca ese mismo idioma
   const subLang = useSettings((s) => s.subtitleLang)
   const setSubLang = (lang: string) => useSettings.getState().update({ subtitleLang: lang })
+  const subKey = useSettings((s) => s.subtitleKey)
+  const setSubMemo = (key: string, lang: string) => useSettings.getState().update({ subtitleKey: key, subtitleLang: lang })
   const inAppPlayer = useSettings((s) => s.inAppPlayer)
   // Subtítulo elegido (id). null = automático: el primero del idioma recordado
   const [subId, setSubId] = useState<string | null>(null)
@@ -292,7 +294,8 @@ function VideoPlayer({
             ext={extOf(filename)}
             subs={subs}
             lang={subLang}
-            onLang={setSubLang}
+            memoKey={subKey}
+            onMemo={setSubMemo}
             onSubChange={onSubChange}
           />
         </Suspense>

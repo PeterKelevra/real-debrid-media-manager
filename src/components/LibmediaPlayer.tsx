@@ -18,6 +18,10 @@ function formatTime(ms: number): string {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
+/** Clave estable de una pista embebida (idioma y título) y de una de búsqueda (nombre de release). */
+const embKey = (e: { lang: string; label: string }) => `emb:${e.lang}:${e.label}`
+const extKey = (o: { label: string }) => `ext:${o.label}`
+
 /** Pista embebida en el archivo (MKV, MP4…), leída de libmedia. */
 interface EmbeddedSub {
   id: number
@@ -34,8 +38,12 @@ interface Props {
   /** Subtítulos de búsqueda (OpenSubtitles) para el título. */
   subs: SubtitleOption[]
   /** Idioma recordado: al cargar se elige el primer subtítulo de búsqueda de ese idioma. */
+  /** Idioma recordado (de respaldo si la pista exacta no está en este archivo). */
   lang: string
-  onLang: (lang: string) => void
+  /** Clave de la pista recordada ('none' = sin subtítulos). */
+  memoKey: string
+  /** Guarda la elección: clave de la pista e idioma. */
+  onMemo: (key: string, lang: string) => void
   /** Avisa de la URL del subtítulo de búsqueda elegido (undefined si es embebido o ninguno). */
   onSubChange?: (url: string | undefined) => void
 }
@@ -47,7 +55,7 @@ type Choice = string
  * Reproductor propio con libmedia (AVPlayer). El contenedor es un <div> normal:
  * "pantalla completa" es un modo expandido con CSS, así que iOS no cambia al reproductor del sistema.
  */
-export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChange }: Props) {
+export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, onSubChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<AVPlayer | null>(null)
   // stream de libmedia de cada subtítulo de búsqueda añadido a este reproductor (se añade una vez)
@@ -143,7 +151,15 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
   // Elección efectiva: la del usuario o, si no la hay, la pista del idioma recordado
   // (primero las del archivo, luego las de búsqueda). Antes de estar listo no se elige nada.
   const auto: Choice = (() => {
-    if (!ready || !lang) return 'none'
+    if (!ready || memoKey === 'none') return 'none'
+    // Primero la pista exacta recordada (por nombre), luego cualquiera del mismo idioma
+    if (memoKey) {
+      const exact = embedded.find((e) => embKey(e) === memoKey)
+      if (exact) return `emb:${exact.id}`
+      const exactOpt = subs.find((o) => extKey(o) === memoKey)
+      if (exactOpt) return `ext:${exactOpt.id}`
+    }
+    if (!lang) return 'none'
     const emb = embedded.find((e) => e.lang === lang)
     if (emb) return `emb:${emb.id}`
     const opt = subs.find((o) => o.lang === lang)
@@ -214,17 +230,17 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, effective])
 
-  // Recuerda el idioma de la elección (vacío = sin subtítulos) para el siguiente archivo
+  // Recuerda la pista elegida (clave e idioma) para el siguiente archivo
   function onChoose(v: Choice) {
     setChoice(v)
-    if (v === 'none') onLang('')
-    else if (v.startsWith('emb:')) {
+    if (v === 'none') return onMemo('none', '')
+    if (v.startsWith('emb:')) {
       const e = embedded.find((x) => `emb:${x.id}` === v)
-      onLang(e?.lang ?? '')
-    } else {
-      const opt = subs.find((o) => `ext:${o.id}` === v)
-      if (opt) onLang(opt.lang)
+      if (e) onMemo(embKey(e), e.lang)
+      return
     }
+    const opt = subs.find((o) => `ext:${o.id}` === v)
+    if (opt) onMemo(extKey(opt), opt.lang)
   }
 
   // El canvas debe seguir el tamaño del contenedor (al expandir, al cargar y al girar el móvil)

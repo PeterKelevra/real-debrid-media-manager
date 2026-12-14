@@ -45,6 +45,8 @@ interface SettingsState {
   mediafusionId: string
   /** Último idioma de subtítulos elegido (código de OpenSubtitles, p. ej. spa). */
   subtitleLang: string
+  /** Pista concreta elegida en el reproductor libmedia (clave de la pista, o 'none'). */
+  subtitleKey: string
   /** Orden de la biblioteca de carátulas. */
   libraryMetaSort: LibraryMetaSort
   /** Reproductor dentro de la app: el del navegador (<video>) o libmedia (WASM, MKV y AC3/DTS). */
@@ -82,6 +84,7 @@ export const useSettings = create<SettingsState>()(
       exploreTo: '/explore/movie/top',
       mediafusionId: '',
       subtitleLang: '',
+      subtitleKey: '',
       libraryMetaSort: 'name',
       inAppPlayer: 'native',
       mediaType: 'movie',
