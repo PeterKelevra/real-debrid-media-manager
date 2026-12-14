@@ -198,11 +198,6 @@ export default function TorrentPage() {
         >
           <RotateCcw className="size-4" /> Reinsertar
         </Button>
-        <div className="hidden md:contents">
-          <Button onClick={() => copyText(info.hash).then(() => toast.success('Hash copiado'))}>
-            <Copy className="size-4" /> Copiar hash
-          </Button>
-        </div>
       </div>
 
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
