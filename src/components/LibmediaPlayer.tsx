@@ -65,6 +65,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
   const [embedded, setEmbedded] = useState<EmbeddedSub[]>([])
   // Controles visibles: se muestran al tocar la pantalla y se ocultan solos mientras se reproduce
   const [showUi, setShowUi] = useState(true)
+  // Barra y saltos de 10 s se activan tras la primera pulsación de Reproducir
+  const [started, setStarted] = useState(false)
   // null = automático (el primer subtítulo de búsqueda del idioma recordado)
   const [choice, setChoice] = useState<Choice | null>(null)
 
@@ -83,6 +85,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     setEmbedded([])
     // Cada archivo empieza con la selección automática por idioma (los ids son de cada archivo)
     setChoice(null)
+    setStarted(false)
     const run = queue.then(() => {
       if (disposed) return
       extStreams.current = {}
@@ -248,6 +251,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
       return
     }
     setPlaying(true)
+    setStarted(true)
     // iOS/Safari: el AudioContext solo arranca si se crea y reanuda dentro del gesto del toque.
     // libmedia reutiliza AVPlayer.audioContext si ya existe, así que se adelanta aquí.
     if (!AVPlayer.audioContext) {
@@ -268,7 +272,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
 
   function skip(side: 'left' | 'right') {
     const p = playerRef.current
-    if (!p || !ready) return
+    if (!p || !ready || !started) return
     const delta = side === 'left' ? -10_000 : 10_000
     const target = Math.max(0, Math.min(duration || Infinity, timeRef.current + delta))
     p.seek(BigInt(Math.round(target)))
@@ -356,7 +360,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
             <button
               onClick={() => skip('left')}
-              disabled={!ready}
+              disabled={!ready || !started}
               aria-label="Retroceder 10 segundos"
               className="pointer-events-auto relative flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
             >
@@ -373,7 +377,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
             </button>
             <button
               onClick={() => skip('right')}
-              disabled={!ready}
+              disabled={!ready || !started}
               aria-label="Avanzar 10 segundos"
               className="pointer-events-auto relative flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
             >
@@ -390,7 +394,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
               max={duration || 0}
               step={1000}
               value={shown}
-              disabled={!ready || !duration}
+              disabled={!ready || !duration || !started}
               aria-label="Posición"
               onChange={(e) => setSeeking(Number(e.target.value))}
               onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
