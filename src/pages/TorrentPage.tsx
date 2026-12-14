@@ -486,9 +486,6 @@ export function FileSheet({
               Streaming RD (enlace)
             </ActionLink>
           ) : null}
-          <ActionLink href={u.download} download icon={<Download className="size-5" />}>
-            Descargar archivo
-          </ActionLink>
           {hash && target?.file ? <OfflineFileAction hash={hash} fileId={target.file.id} u={u} /> : null}
           <SheetAction
             icon={<Copy className="size-5" />}
@@ -507,6 +504,9 @@ export function FileSheet({
           >
             Compartir enlace
           </SheetAction>
+          <ActionLink href={u.download} download icon={<Download className="size-5" />}>
+            Descargar archivo
+          </ActionLink>
         </div>
       ) : null}
     </Sheet>
