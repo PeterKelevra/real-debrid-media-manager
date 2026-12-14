@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
 import {
   Play,
   Download,
@@ -18,10 +17,14 @@ import {
   EllipsisVertical,
   Loader2,
   HardDrive,
+  Star,
 } from 'lucide-react'
 import { rd, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type CastRecord } from '../store/settings'
+import { useLibraryMeta } from '../hooks/libraryMeta'
+import { getMeta } from '../api/catalog'
+import { useQuery } from '@tanstack/react-query'
 import { useCastTorrent } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
 import { imdbFromOriginalName } from '../api/catalog'
@@ -90,6 +93,16 @@ export default function TorrentPage() {
     [info],
   )
 
+  // Carátula y descripción del título (misma identificación que la Biblioteca)
+  const libMeta = useLibraryMeta(info ? [info] : [])[0]?.meta ?? null
+  const detail = useQuery({
+    queryKey: ['catalog', 'meta', libMeta?.type, libMeta?.id],
+    queryFn: () => getMeta(libMeta!.type, libMeta!.id),
+    enabled: !!libMeta?.id,
+    staleTime: 24 * 60 * 60_000,
+    retry: false,
+  })
+
   if (isPending || error || !info)
     return (
       <>
@@ -149,15 +162,59 @@ export default function TorrentPage() {
         }
       />
 
-      <section className="px-4 pt-4 pb-2">
-        <h2 className="text-lg leading-snug font-semibold break-words">{info.filename}</h2>
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
-          <StatusBadge status={info.status} />
-          <span>{formatBytes(info.bytes)}</span>
-          <span>·</span>
-          <span>{formatDate(rdDate(info.added))}</span>
-          {info.seeders ? <span>· {info.seeders} seeds</span> : null}
-          {castRecord ? <CastBadge /> : null}
+      <section className="relative isolate px-4 pt-4 pb-2">
+        {detail.data?.background ? (
+          <div className="absolute inset-0 -z-10 overflow-hidden">
+            <img src={detail.data.background} alt="" className="size-full object-cover opacity-30" />
+            <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/40 to-zinc-950" />
+          </div>
+        ) : null}
+        {libMeta ? (
+          // float: la descripción da la vuelta a la carátula y, al acabar esta, ocupa todo el ancho
+          <div className="min-w-0">
+            {libMeta.poster ? (
+              <img src={libMeta.poster} alt="" className="float-left mr-4 mb-2 aspect-[2/3] w-28 rounded-xl bg-zinc-800 object-cover shadow-xl" />
+            ) : null}
+            <h2 className="text-xl leading-tight font-bold break-words">{libMeta.name}</h2>
+            <p className="mt-1 flex flex-wrap items-center gap-x-1 text-sm text-zinc-400">
+              {libMeta.releaseInfo}
+              {libMeta.imdbRating ? (
+                <>
+                  · <Star className="size-3.5 fill-amber-400 text-amber-400" /> {libMeta.imdbRating}
+                </>
+              ) : null}
+            </p>
+            {detail.data?.description ? (
+              <p className="mt-3 text-sm leading-relaxed text-zinc-300">{detail.data.description}</p>
+            ) : null}
+          </div>
+        ) : (
+          <h2 className="text-lg leading-snug font-semibold break-words">{info.filename}</h2>
+        )}
+        <div className="clear-both" />
+        <div className="clear-both" />
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
+            <StatusBadge status={info.status} />
+            <span>{formatBytes(info.bytes)}</span>
+            <span>·</span>
+            <span>{formatDate(rdDate(info.added))}</span>
+            {info.seeders ? <span>· {info.seeders} seeds</span> : null}
+            {castRecord ? <CastBadge /> : null}
+          </div>
+          <button
+            onClick={() =>
+              reinsert.mutate(
+                { info },
+                { onSuccess: (next) => navigate(`/torrent/${next.id}`, { replace: true }) },
+              )
+            }
+            disabled={reinsert.isPending}
+            title="Vuelve a añadirlo con los mismos archivos y borra este"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-sm text-emerald-400 active:bg-zinc-700 disabled:opacity-50"
+          >
+            <RotateCcw className="size-4" /> Reinsertar
+          </button>
         </div>
         {isActiveStatus(info.status) ? (
           <div className="mt-3 space-y-1">
@@ -183,21 +240,6 @@ export default function TorrentPage() {
             ) : null}
           </div>
         ) : null}
-        <div className="mt-2 flex">
-          <Button
-            loading={reinsert.isPending}
-            className="flex-1"
-            title="Vuelve a añadirlo con los mismos archivos y borra este"
-            onClick={() =>
-              reinsert.mutate(
-                { info },
-                { onSuccess: (next) => navigate(`/torrent/${next.id}`, { replace: true }) },
-              )
-            }
-          >
-            <RotateCcw className="size-4" /> Reinsertar
-          </Button>
-        </div>
       </section>
 
       <div className="flex items-center justify-between px-4 pt-4 pb-2">

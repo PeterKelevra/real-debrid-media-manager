@@ -53,9 +53,10 @@ export default function TitlePage() {
                 <div className="absolute inset-0 bg-gradient-to-b from-zinc-950/40 to-zinc-950" />
               </div>
             ) : null}
-            <div className="flex gap-4 p-4">
+            <div className="p-4">
               {m.poster ? (
-                <img src={m.poster} alt="" className="aspect-[2/3] w-28 shrink-0 rounded-xl object-cover shadow-xl" />
+                // float: la descripción da la vuelta a la carátula y, al acabar esta, ocupa todo el ancho
+                <img src={m.poster} alt="" className="float-left mr-4 mb-2 aspect-[2/3] w-28 rounded-xl object-cover shadow-xl" />
               ) : null}
               <div className="min-w-0 pt-1">
                 <h2 className="text-xl leading-tight font-bold">{m.name}</h2>
@@ -68,6 +69,7 @@ export default function TitlePage() {
                     </span>
                   ) : null}
                 </p>
+                {m.description ? <Description text={m.description} /> : null}
                 {m.genres?.length ? <p className="mt-1 text-xs text-zinc-500">{m.genres.slice(0, 3).join(' · ')}</p> : null}
                 <a
                   href={`https://www.imdb.com/title/${id}/`}
@@ -79,7 +81,7 @@ export default function TitlePage() {
                 </a>
               </div>
             </div>
-            {m.description ? <Description text={m.description} /> : null}
+            <div className="clear-both" />
           </section>
 
           {type === 'series' ? (
@@ -125,7 +127,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 function Description({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   return (
-    <button onClick={() => setOpen(!open)} className="block px-4 pb-2 text-left">
+    <button onClick={() => setOpen(!open)} className="mt-3 block text-left">
       <p className={cn('text-sm leading-relaxed text-zinc-300', !open && 'line-clamp-3')}>{text}</p>
     </button>
   )
