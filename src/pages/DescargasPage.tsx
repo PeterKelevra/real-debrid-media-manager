@@ -49,6 +49,11 @@ export default function DescargasPage() {
           const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
           return (
             <SwipeRow key={`run:${key}`} onOpen={() => undefined} onDelete={(back) => {
+                // Una descarga con error no tiene nada que conservar: se quita sin preguntar
+                if (d.error) {
+                  cancelOfflineDownload(key).catch(back)
+                  return
+                }
                 setToRemove({ key, title: d.title, running: true })
                 back()
               }}>
