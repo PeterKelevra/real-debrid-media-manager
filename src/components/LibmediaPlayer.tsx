@@ -5,9 +5,6 @@ import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
 import { Spinner } from './ui'
 
-// Estados de AVPlayer (enum const de libmedia): PLAYING = 5
-const STATUS_PLAYING = 5
-
 // Cola global: serializa la creación y destrucción de reproductores (ver el efecto de ciclo de vida)
 let queue: Promise<void> = Promise.resolve()
 
@@ -87,9 +84,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
       const p = new AVPlayer({ container, enableAudioWorklet: platform() !== 'ios' })
       player = p
       playerRef.current = p
-      p.on(Events.PLAYING, () => setPlaying(true))
-      p.on(Events.PAUSED, () => setPlaying(false))
-      p.on(Events.PLAYED, () => setPlaying(false))
+      // El icono de Play/Pausa sigue lo que pide el usuario; libmedia puede cambiar de estado por su cuenta
+      // (p. ej. sin audio), así que solo el final del vídeo lo cambia
       p.on(Events.ENDED, () => setPlaying(false))
       p.on(Events.TIME, (pts: bigint) => setTime(Number(pts)))
       p.on(Events.ERROR, (e: Error) => {
@@ -211,24 +207,16 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     return () => ro.disconnect()
   }, [expanded, ready])
 
-  // El icono sigue el estado real del reproductor (los eventos pueden llegar desfasados)
-  useEffect(() => {
-    if (!ready) return
-    const t = setInterval(() => {
-      const p = playerRef.current
-      if (p) setPlaying(p.getStatus() === STATUS_PLAYING)
-    }, 300)
-    return () => clearInterval(t)
-  }, [ready])
-
   // Reproducir solo al pulsar el botón: el navegador exige ese gesto para activar el audio
   function togglePlay() {
     const p = playerRef.current
     if (!p || !ready) return
-    if (p.getStatus() === STATUS_PLAYING) {
+    if (playing) {
+      setPlaying(false)
       p.pause()
       return
     }
+    setPlaying(true)
     // iOS/Safari: el AudioContext solo arranca si se crea y reanuda dentro del gesto del toque.
     // libmedia reutiliza AVPlayer.audioContext si ya existe, así que se adelanta aquí.
     if (!AVPlayer.audioContext) {
