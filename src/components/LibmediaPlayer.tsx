@@ -268,12 +268,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     }
     setPlaying(true)
     setStarted(true)
-    // iOS/Safari: el AudioContext solo arranca si se crea y reanuda dentro del gesto del toque.
-    // libmedia reutiliza AVPlayer.audioContext si ya existe, así que se adelanta aquí.
-    if (!AVPlayer.audioContext) {
-      const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (Ctx) AVPlayer.audioContext = new Ctx()
-    }
+    // iOS/Safari (issue #14 de libmedia): el pipeline de audio y su AudioContext deben montarse
+    // justo en el gesto del toque, sin await antes. startAudioPipeline crea el contexto de forma síncrona.
+    if (!AVPlayer.audioContext) AVPlayer.startAudioPipeline().catch(() => {})
     AVPlayer.audioContext?.resume().catch(() => {})
     p.resume().catch(() => {})
     p.play().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
