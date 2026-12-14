@@ -3,7 +3,7 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { Cast, FileQuestion, Film, HardDrive, Library, Pencil, Search, Star, Tv, X } from 'lucide-react'
 import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
-import type { RdTorrent } from '../api/realdebrid'
+import { rd, type RdTorrent } from '../api/realdebrid'
 import { useCatalogSearch, useTorrentInfo, useTorrents } from '../hooks/rd'
 import { useLibraryMeta } from '../hooks/libraryMeta'
 import { guessTitle } from '../components/ImdbPicker'
@@ -180,11 +180,33 @@ export default function BibliotecaPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, fileEntries.length, type, sort, words])
 
-  const unidentified = items.filter(
-    (it) => !it.pending && !it.meta && words.every((w) => it.torrent.filename.toLowerCase().includes(w)),
-  )
   const pending = items.filter((it) => it.pending).length
   const mappedFiles = (hash: string) => fileKeys.filter((k) => k.startsWith(hash + '|')).length
+  // Torrents sin identificar que ya tienen archivos asociados: se comprueba si están todos
+  const partial = items.filter((it) => !it.pending && !it.meta && mappedFiles(it.torrent.hash.toLowerCase()) > 0)
+  const partialInfo = useQueries({
+    queries: partial.map((it) => ({
+      queryKey: ['library', 'torrent-info', it.torrent.id],
+      queryFn: () => rd.torrentInfo(it.torrent.id),
+      staleTime: 10 * 60_000,
+    })),
+  })
+  // Si todos sus archivos de vídeo están asociados, el torrent ya no aparece en "Sin identificar"
+  const fullyMapped = new Set(
+    partial
+      .filter((it, i) => {
+        const info = partialInfo[i]?.data
+        if (!info) return false
+        const hash = it.torrent.hash.toLowerCase()
+        const videos = info.files.filter((f) => isVideo(f.path))
+        return videos.length > 0 && videos.every((v) => libraryMap[`${hash}|${v.id}`])
+      })
+      .map((it) => it.torrent.id),
+  )
+  const unidentified = items.filter(
+    (it) =>
+      !it.pending && !it.meta && !fullyMapped.has(it.torrent.id) && words.every((w) => it.torrent.filename.toLowerCase().includes(w)),
+  )
 
   // Asociar título: al torrent entero o a un archivo concreto de una colección
   const [editing, setEditing] = useState<RdTorrent | null>(null)
