@@ -366,8 +366,20 @@ function OfflineFileAction({ hash, fileId, u }: { hash: string; fileId: number; 
     return <p className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300"><HardDrive className="size-5" /> Disponible sin conexión</p>
   }
   if (prog && !prog.error) {
+    // Opción deshabilitada mientras descarga; a la derecha, porcentaje e icono de carga
     const pct = prog.size ? Math.round((prog.received / prog.size) * 100) : 0
-    return <p className="flex items-center justify-end gap-2 px-3 py-2 text-sm text-emerald-300"><span className="tabular-nums">{pct}%</span><Loader2 className="size-5 animate-spin" /></p>
+    return (
+      <button disabled className="flex w-full items-center gap-4 rounded-xl px-2 py-3 text-left text-zinc-100">
+        <span className="flex size-6 items-center justify-center">
+          <Download className="size-5" />
+        </span>
+        <span className="flex-1 opacity-40">Guardar para ver sin conexión</span>
+        <span className="flex items-center gap-2 text-sm tabular-nums text-emerald-300">
+          {pct}%
+          <Loader2 className="size-5 animate-spin" />
+        </span>
+      </button>
+    )
   }
   return (
     <SheetAction
