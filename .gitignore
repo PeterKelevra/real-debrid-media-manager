@@ -9,3 +9,7 @@ dist
 # Fragmentos de libmedia copiados en la build (se generan desde node_modules)
 public/assets/
 ios/build/
+# Proyectos de Xcode: se generan con xcodegen desde project.yml
+*.xcodeproj/
+DerivedData/
+.build/
