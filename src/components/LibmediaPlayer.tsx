@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import AVPlayer, { Events } from '@libmedia/avplayer'
 import { Maximize, Minimize, Pause, Play } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
+import { platform } from '../lib/utils'
 import { Spinner } from './ui'
+
+// Estados de AVPlayer (enum const de libmedia): PLAYING = 5
+const STATUS_PLAYING = 5
 
 // Cola global: serializa la creación y destrucción de reproductores (ver el efecto de ciclo de vida)
 let queue: Promise<void> = Promise.resolve()
@@ -79,7 +83,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     const run = queue.then(() => {
       if (disposed) return
       extStreams.current = {}
-      const p = new AVPlayer({ container })
+      // iOS: el nodo de AudioWorklet no suena en Safari con este despliegue; se usa el nodo de respaldo
+      const p = new AVPlayer({ container, enableAudioWorklet: platform() !== 'ios' })
       player = p
       playerRef.current = p
       p.on(Events.PLAYING, () => setPlaying(true))
@@ -206,11 +211,21 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     return () => ro.disconnect()
   }, [expanded, ready])
 
+  // El icono sigue el estado real del reproductor (los eventos pueden llegar desfasados)
+  useEffect(() => {
+    if (!ready) return
+    const t = setInterval(() => {
+      const p = playerRef.current
+      if (p) setPlaying(p.getStatus() === STATUS_PLAYING)
+    }, 300)
+    return () => clearInterval(t)
+  }, [ready])
+
   // Reproducir solo al pulsar el botón: el navegador exige ese gesto para activar el audio
   function togglePlay() {
     const p = playerRef.current
     if (!p || !ready) return
-    if (playing) {
+    if (p.getStatus() === STATUS_PLAYING) {
       p.pause()
       return
     }
