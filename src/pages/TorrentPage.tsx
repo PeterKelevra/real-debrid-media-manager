@@ -17,7 +17,7 @@ import {
   Cast,
   EllipsisVertical,
   Loader2,
-  CheckCircle2,
+  HardDrive,
 } from 'lucide-react'
 import { rd, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
@@ -353,7 +353,7 @@ function FileOfflineBar({ hash, fileId }: { hash: string; fileId: number }) {
 /** Check junto al archivo cuando ya está guardado para ver sin conexión. */
 function FileOfflineDone({ hash, fileId }: { hash: string; fileId: number }) {
   const done = useSettings((s) => !!s.offline[`${offlinePrefix(hash)}${fileId}`])
-  return done ? <CheckCircle2 aria-label="Disponible sin conexión" className="size-5 shrink-0 text-emerald-400" /> : null
+  return done ? <HardDrive aria-label="Disponible sin conexión" className="size-5 shrink-0 text-emerald-400" /> : null
 }
 
 /** Guardar un archivo para verlo sin conexión (estado: disponible, en curso o botón). */
@@ -363,7 +363,7 @@ function OfflineFileAction({ hash, fileId, u }: { hash: string; fileId: number; 
   const prog = useOfflineProgress((s) => s.active[key])
   const [busy, setBusy] = useState(false)
   if (done) {
-    return <p className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300"><CheckCircle2 className="size-5" /> Disponible sin conexión</p>
+    return <p className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300"><HardDrive className="size-5" /> Disponible sin conexión</p>
   }
   if (prog && !prog.error) {
     const pct = prog.size ? Math.round((prog.received / prog.size) * 100) : 0

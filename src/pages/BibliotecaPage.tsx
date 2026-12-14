@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Cast, CheckCircle2, FileQuestion, Library, Pencil, Search, Star, X } from 'lucide-react'
+import { Cast, FileQuestion, HardDrive, Library, Pencil, Search, Star, X } from 'lucide-react'
 import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
 import type { RdTorrent } from '../api/realdebrid'
 import { useCatalogSearch, useTorrentInfo, useTorrents } from '../hooks/rd'
@@ -58,7 +58,7 @@ function LibraryCard({ entry, onEdit, casted, offline }: { entry: Entry; onEdit:
             aria-label="Disponible sin conexión"
             className="pointer-events-none absolute bottom-1 left-1 flex size-7 items-center justify-center rounded-full bg-emerald-500/80 text-white"
           >
-            <CheckCircle2 className="size-3.5" />
+            <HardDrive className="size-3.5" />
           </span>
         ) : null}
         <button
