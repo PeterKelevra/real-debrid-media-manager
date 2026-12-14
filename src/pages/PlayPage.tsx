@@ -132,6 +132,11 @@ function PlayRemote() {
   // Si este archivo está guardado para ver sin conexión, se reproduce la copia local
   const localKey = info && target ? `${info.hash.toLowerCase()}|${target.file.id}` : ''
   const hasLocal = useSettings.getState().offline[localKey]
+  // Subtítulos de búsqueda también con la copia local (mismo idioma y misma pista recordados)
+  const subList = useSubtitleList(subsId)
+  const subLangPref = useSettings((s) => s.subtitleLang)
+  const subKeyPref = useSettings((s) => s.subtitleKey)
+  const setSubMemo = (key: string, lang: string) => useSettings.getState().update({ subtitleKey: key, subtitleLang: lang })
   const localFile = useQuery({
     queryKey: ['offline-file', localKey],
     queryFn: () => offlineFile(localKey),
@@ -181,7 +186,7 @@ function PlayRemote() {
             {hasLocal && localFile.data ? (
               // Copia guardada en el dispositivo: se reproduce sin conexión; el resto de la pantalla no cambia
               <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-                <LibmediaPlayer src={localFile.data} ext={extOf(u.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={`${u.filename}|${u.filesize}`} />
+                <LibmediaPlayer src={localFile.data} ext={extOf(u.filename)} subs={subList} lang={subLangPref} memoKey={subKeyPref} onMemo={setSubMemo} resumeKey={`${u.filename}|${u.filesize}`} />
               </Suspense>
             ) : (
               <VideoPlayer
