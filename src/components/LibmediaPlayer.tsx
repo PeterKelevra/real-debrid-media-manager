@@ -373,6 +373,36 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
             showUi && !error ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
+          {hasSubs ? (
+            <div className="pointer-events-auto flex justify-end p-2">
+            <select
+              value={effective}
+              onChange={(e) => onChoose(e.target.value)}
+              aria-label="Subtítulos"
+              className="max-w-[60%] rounded-lg bg-black/60 px-2 py-1 text-xs text-white outline-none"
+            >
+              <option value="none">Sin subtítulos</option>
+              {embedded.length ? (
+                <optgroup label="Incluidos en el archivo">
+                  {embedded.map((e) => (
+                    <option key={`emb:${e.id}`} value={`emb:${e.id}`}>
+                      {e.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+              {subs.length ? (
+                <optgroup label="Búsqueda">
+                  {subs.map((o) => (
+                    <option key={`ext:${o.id}`} value={`ext:${o.id}`}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </select>
+            </div>
+          ) : null}
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
             <button
               onClick={() => skip('left')}
@@ -430,36 +460,6 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
         </div>
       </div>
 
-      {hasSubs ? (
-        <label className="mt-2 flex items-center gap-2 text-sm text-zinc-300">
-          <select
-            value={effective}
-            onChange={(e) => onChoose(e.target.value)}
-            aria-label="Subtítulos"
-            className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
-          >
-            <option value="none">Sin subtítulos</option>
-            {embedded.length ? (
-              <optgroup label="Incluidos en el archivo">
-                {embedded.map((e) => (
-                  <option key={`emb:${e.id}`} value={`emb:${e.id}`}>
-                    {e.label}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-            {subs.length ? (
-              <optgroup label="Búsqueda">
-                {subs.map((o) => (
-                  <option key={`ext:${o.id}`} value={`ext:${o.id}`}>
-                    {o.label}
-                  </option>
-                ))}
-              </optgroup>
-            ) : null}
-          </select>
-        </label>
-      ) : null}
     </>
   )
 }
