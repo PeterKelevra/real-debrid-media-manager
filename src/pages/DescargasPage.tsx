@@ -1,14 +1,94 @@
-import { Download } from 'lucide-react'
-import { EmptyState, TopBar } from '../components/ui'
+import { useNavigate } from 'react-router'
+import { Download, Loader2, AlertCircle } from 'lucide-react'
+import { SwipeRow } from '../components/SwipeRow'
+import { EmptyState, ProgressBar, TopBar } from '../components/ui'
+import { cancelOfflineDownload, removeOffline, useOfflineProgress } from '../offline/store'
+import { useSettings } from '../store/settings'
+import { formatBytes } from '../lib/utils'
+import { toast } from '../store/toast'
 
-/** Descargas para ver sin conexión (gestión y eliminación). */
+/** Descargas para ver sin conexión: en curso y ya guardadas. Deslizar una fila la borra. */
 export default function DescargasPage() {
+  const navigate = useNavigate()
+  const offline = useSettings((s) => s.offline)
+  const active = useOfflineProgress((s) => s.active)
+  const done = Object.values(offline).sort((a, b) => b.createdAt - a.createdAt)
+  const running = Object.entries(active)
+
+  if (!done.length && !running.length) {
+    return (
+      <>
+        <TopBar title="Descargas" />
+        <EmptyState icon={<Download className="size-12" />} title="Sin descargas">
+          Pulsa el icono de descarga de una película para verla sin conexión.
+        </EmptyState>
+      </>
+    )
+  }
+
   return (
     <>
       <TopBar title="Descargas" />
-      <EmptyState icon={<Download className="size-12" />} title="Sin descargas">
-        Lo que descargues para verlo sin conexión aparecerá aquí.
-      </EmptyState>
+      <ul className="divide-y divide-white/5">
+        {running.map(([key, d]) => {
+          const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
+          return (
+            <li key={`run:${key}`}>
+              <SwipeRow onOpen={() => undefined} onDelete={(back) => cancelOfflineDownload(key).catch(back)}>
+                <div className="flex items-center gap-3 bg-zinc-950 px-4 py-3">
+                  {d.error ? (
+                    <AlertCircle className="size-5 shrink-0 text-red-400" />
+                  ) : (
+                    <Loader2 className="size-5 shrink-0 animate-spin text-emerald-400" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-zinc-100">{d.title}</p>
+                    {d.error ? (
+                      <p className="mt-0.5 text-xs text-red-400">{d.error}</p>
+                    ) : (
+                      <>
+                        <p className="mt-0.5 text-xs text-zinc-500">
+                          Descargando {pct}% · {formatBytes(d.received)} de {formatBytes(d.size)}
+                        </p>
+                        <div className="mt-1.5">
+                          <ProgressBar value={pct} />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </SwipeRow>
+            </li>
+          )
+        })}
+        {done.map((d) => (
+          <li key={d.key}>
+            <SwipeRow
+              onOpen={() => navigate(`/play?offline=${encodeURIComponent(d.key)}`)}
+              onDelete={(back) =>
+                removeOffline(d.key)
+                  .then(() => toast.success('Descarga borrada'))
+                  .catch(() => {
+                    toast.error('No se pudo borrar')
+                    back()
+                  })
+              }
+            >
+              <div className="flex items-center gap-3 bg-zinc-950 px-4 py-3">
+                {d.poster ? (
+                  <img src={d.poster} alt="" className="aspect-[2/3] w-10 shrink-0 rounded-md object-cover" />
+                ) : (
+                  <Download className="size-5 shrink-0 text-emerald-400" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm text-zinc-100">{d.title}</p>
+                  <p className="mt-0.5 text-xs text-zinc-500">{formatBytes(d.size)} · en disco</p>
+                </div>
+              </div>
+            </SwipeRow>
+          </li>
+        ))}
+      </ul>
     </>
   )
 }

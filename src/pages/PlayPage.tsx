@@ -7,6 +7,7 @@ import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd
 import { useSettings, type Player } from '../store/settings'
 import { toast } from '../store/toast'
 import { findSubtitles, subtitleBlobUrl, type SubtitleOption } from '../api/subtitles'
+import { offlineFile } from '../offline/store'
 import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, platform, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
 import { Button, Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
 
@@ -23,7 +24,45 @@ const EXTERNAL: { id: Player; label: string }[] = [
  *  /play?hash=…&name=…&f=archivo.mkv   desde un resultado de búsqueda
  *  /play?id=TORRENTID&file=3            desde la biblioteca
  */
+/** /play?offline=clave: reproduce una descarga guardada en el dispositivo; si no, el flujo remoto. */
 export default function PlayPage() {
+  const [params] = useSearchParams()
+  const offlineKey = params.get('offline')
+  return offlineKey ? <OfflinePlayer id={offlineKey} /> : <PlayRemote />
+}
+
+function OfflinePlayer({ id }: { id: string }) {
+  const item = useSettings((s) => s.offline[id])
+  const file = useQuery({
+    queryKey: ['offline-file', id],
+    queryFn: () => offlineFile(id),
+    enabled: !!item,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+  return (
+    <>
+      <TopBar back title="Reproducir" />
+      <div className="space-y-4 p-4">
+        <p className="text-sm leading-snug break-words text-zinc-300">{item?.title ?? 'Descarga no encontrada'}</p>
+        {!item ? (
+          <ErrorBox error={new Error('Esta descarga ya no está en el dispositivo')} />
+        ) : file.error ? (
+          <ErrorBox error={file.error} />
+        ) : !file.data ? (
+          <Step text="Abriendo el archivo…" />
+        ) : (
+          <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
+            <LibmediaPlayer src={file.data} ext={extOf(item.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={id} />
+          </Suspense>
+        )}
+        {item ? <p className="text-xs text-zinc-500">Reproducción sin conexión · {formatBytes(item.size)}</p> : null}
+      </div>
+    </>
+  )
+}
+
+function PlayRemote() {
   const [params] = useSearchParams()
   // Subtítulo de búsqueda elegido en el reproductor (para pasarlo a los reproductores externos)
   const [chosenSubUrl, setChosenSubUrl] = useState<string | undefined>()

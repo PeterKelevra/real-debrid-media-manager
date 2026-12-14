@@ -1,19 +1,87 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Info, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Info, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, Download, CheckCircle2, Loader2 } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
-import { magnetFromHash, type RdTorrent } from '../api/realdebrid'
+import { magnetFromHash, rd, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
+import { freeBytes, startOfflineDownload, useOfflineProgress } from '../offline/store'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
 import { toast } from '../store/toast'
 import { useSettings, type StreamSort } from '../store/settings'
+import { formatBytes } from '../lib/utils'
 import { useCastHash } from '../hooks/cast'
-import { copyText, cn, isActiveStatus, STATUS_LABEL } from '../lib/utils'
+import { copyText, cn, isActiveStatus, pickPlayableFile, STATUS_LABEL } from '../lib/utils'
 import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
 
 type SortKey = StreamSort
 /** Resultado que RD suele bloquear: nombre típico de bloqueo y sin caché en RD. */
 const SORT_LABEL: Record<SortKey, string> = { quality: 'Calidad', seeders: 'Seeds', size: 'Tamaño' }
 const QUALITIES = ['4K', '1080p', '720p', 'SD', '?']
+
+/** Icono para descargar una película y verla sin conexión (a la derecha de año y valoración). */
+function OfflineAction({ id, name, poster }: { id: string; name: string; poster?: string }) {
+  const key = `imdb:${id}`
+  const done = useSettings((s) => s.offline[key])
+  const prog = useOfflineProgress((s) => s.active[key])
+  const streams = useStreams('movie', id)
+  const add = useAddHash()
+  const [busy, setBusy] = useState(false)
+
+  async function download() {
+    const list = streams.data ?? []
+    const best = list.find((r) => r.cachedHint) ?? list[0]
+    if (!best) return toast.error('No hay fuentes para descargar')
+    setBusy(true)
+    try {
+      const { info: short } = await add.mutateAsync({ hash: best.hash, name: best.title })
+      // El detalle completo (archivos y enlaces) hace falta para elegir el vídeo
+      const info = await rd.torrentInfo(short.id)
+      if (info.status !== 'downloaded') {
+        toast.info('Real-Debrid todavía lo está descargando. Prueba de nuevo más tarde.')
+        return
+      }
+      const target = pickPlayableFile(info)
+      if (!target) return toast.error('No hay un archivo de vídeo en este torrent')
+      const u = await rd.unrestrict(target.link)
+      const free = await freeBytes()
+      if (free !== null && free < u.filesize) {
+        return toast.error(`No hay espacio: hacen falta ${formatBytes(u.filesize)} y quedan ${formatBytes(free)}`)
+      }
+      startOfflineDownload({ key, filename: u.filename, title: name, size: u.filesize, poster, url: streamProxyUrl(u.download) })
+      toast.success('Descarga iniciada')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'No se pudo iniciar la descarga')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (done) {
+    return (
+      <span title="Disponible sin conexión" aria-label="Disponible sin conexión" className="flex size-9 shrink-0 items-center justify-center text-emerald-400">
+        <CheckCircle2 className="size-5" />
+      </span>
+    )
+  }
+  if (prog && !prog.error) {
+    const pct = prog.size ? Math.round((prog.received / prog.size) * 100) : 0
+    return (
+      <span className="flex size-9 shrink-0 flex-col items-center justify-center text-[10px] text-emerald-300" aria-label={`Descargando ${pct}%`}>
+        <Loader2 className="size-5 animate-spin" />
+        {pct}%
+      </span>
+    )
+  }
+  return (
+    <button
+      onClick={download}
+      disabled={busy || streams.isPending}
+      aria-label={prog?.error ? `Reintentar descarga (${prog.error})` : 'Descargar para ver sin conexión'}
+      className="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-300 active:bg-zinc-800 disabled:opacity-40"
+    >
+      {busy ? <Loader2 className="size-5 animate-spin" /> : <Download className={cn('size-5', prog?.error && 'text-red-400')} />}
+    </button>
+  )
+}
 
 export default function TitlePage() {
   const { type = 'movie', id = '' } = useParams() as { type: MediaType; id: string }
@@ -60,15 +128,18 @@ export default function TitlePage() {
               ) : null}
               <div className="min-w-0 pt-1">
                 <h2 className="text-xl leading-tight font-bold">{m.name}</h2>
-                <p className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-zinc-400">
-                  <span>{m.releaseInfo ?? m.year}</span>
-                  {m.runtime ? <span>· {m.runtime}</span> : null}
-                  {m.imdbRating ? (
-                    <span className="flex items-center gap-1">
-                      · <Star className="size-3.5 fill-amber-400 text-amber-400" /> {m.imdbRating}
-                    </span>
-                  ) : null}
-                </p>
+                <div className="mt-1 flex items-center gap-2">
+                  <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 text-sm text-zinc-400">
+                    <span>{m.releaseInfo ?? m.year}</span>
+                    {m.runtime ? <span>· {m.runtime}</span> : null}
+                    {m.imdbRating ? (
+                      <span className="flex items-center gap-1">
+                        · <Star className="size-3.5 fill-amber-400 text-amber-400" /> {m.imdbRating}
+                      </span>
+                    ) : null}
+                  </p>
+                  {type === 'movie' ? <OfflineAction id={id} name={m.name} poster={m.poster} /> : null}
+                </div>
                 {m.genres?.length ? <p className="mt-1 text-xs text-zinc-500">{m.genres.slice(0, 3).join(' · ')}</p> : null}
                 <a
                   href={`https://www.imdb.com/title/${id}/`}

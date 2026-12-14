@@ -8,6 +8,21 @@ export type LibraryFilter = 'all' | 'downloaded' | 'active' | 'error'
 export type StreamSort = 'quality' | 'seeders' | 'size'
 export type LibraryMetaSort = 'name' | 'year' | 'rating'
 
+/** Título descargado para ver sin conexión. */
+export interface OfflineItem {
+  /** Clave del título (imdb:tt123). */
+  key: string
+  /** Nombre del archivo original (con extensión, para libmedia). */
+  filename: string
+  /** Título a mostrar. */
+  title: string
+  /** Tamaño en bytes. */
+  size: number
+  /** Carátula, si se conoce. */
+  poster?: string
+  createdAt: number
+}
+
 export interface CastRecord {
   hash: string
   imdbId: string
@@ -49,6 +64,8 @@ interface SettingsState {
   subtitleKey: string
   /** Punto donde se dejó cada archivo (clave nombre|tamaño → milisegundos). */
   playProgress: Record<string, number>
+  /** Títulos descargados para verlos sin conexión (clave → datos). */
+  offline: Record<string, OfflineItem>
   /** Orden de la biblioteca de carátulas. */
   libraryMetaSort: LibraryMetaSort
   /** Tipo compartido por Biblioteca y Explorar (películas o series). */
@@ -86,6 +103,7 @@ export const useSettings = create<SettingsState>()(
       subtitleLang: '',
       subtitleKey: '',
       playProgress: {},
+      offline: {},
       libraryMetaSort: 'name',
       mediaType: 'movie',
       libraryMetaQuery: '',

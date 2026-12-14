@@ -1,0 +1,62 @@
+/// <reference lib="webworker" />
+/**
+ * Descarga un archivo a OPFS (almacenamiento privado del navegador) en trozos de rango.
+ * Se escribe con createSyncAccessHandle, que solo funciona dentro de un worker.
+ */
+
+export interface StartMessage {
+  type: 'start'
+  /** Nombre del fichero en OPFS (ya saneado). */
+  name: string
+  /** Enlace que sirve el archivo con Range (el proxy /stream). */
+  url: string
+  /** Tamaño total en bytes. */
+  size: number
+}
+
+export type WorkerOut =
+  | { type: 'progress'; received: number }
+  | { type: 'done' }
+  | { type: 'error'; message: string }
+
+const CHUNK = 8 * 1024 * 1024
+
+async function run({ name, url, size }: StartMessage) {
+  const root = await navigator.storage.getDirectory()
+  const dir = await root.getDirectoryHandle('offline', { create: true })
+  const fh = await dir.getFileHandle(name, { create: true })
+  const ah = await fh.createSyncAccessHandle()
+  try {
+    ah.truncate(0)
+    let pos = 0
+    while (pos < size) {
+      const end = Math.min(pos + CHUNK, size) - 1
+      const res = await fetch(url, { headers: { Range: `bytes=${pos}-${end}` } })
+      // 206 = trozo correcto. Un 200 significaría que el servidor ignora el rango (no se puede trocear)
+      if (res.status !== 206) throw new Error(`El servidor respondió ${res.status} en lugar de 206`)
+      const buf = new Uint8Array(await res.arrayBuffer())
+      if (buf.byteLength !== end - pos + 1) throw new Error('Trozo incompleto')
+      ah.write(buf, { at: pos })
+      pos += buf.byteLength
+      post({ type: 'progress', received: pos })
+    }
+    ah.flush()
+    ah.close()
+    post({ type: 'done' })
+  } catch (e) {
+    try {
+      ah.close()
+    } catch {
+      /* ya cerrado */
+    }
+    post({ type: 'error', message: e instanceof Error ? e.message : String(e) })
+  }
+}
+
+function post(m: WorkerOut) {
+  self.postMessage(m)
+}
+
+self.onmessage = (e: MessageEvent<StartMessage>) => {
+  if (e.data.type === 'start') void run(e.data)
+}

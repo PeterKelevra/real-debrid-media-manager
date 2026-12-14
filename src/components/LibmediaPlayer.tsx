@@ -44,8 +44,8 @@ interface EmbeddedSub {
 }
 
 interface Props {
-  /** Enlace del archivo (MKV, MP4…): libmedia lo demuxa y decodifica en WASM. */
-  src: string
+  /** Enlace del archivo (MKV, MP4…) o un File local (descarga offline). libmedia lo demuxa y decodifica en WASM. */
+  src: string | File
   /** Extensión del archivo (mkv, mp4…): la URL del proxy no la lleva. */
   ext?: string
   /** Subtítulos de búsqueda (OpenSubtitles) para el título. */
