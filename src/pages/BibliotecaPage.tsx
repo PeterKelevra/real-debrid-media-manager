@@ -333,7 +333,7 @@ export default function BibliotecaPage() {
               autoCapitalize="off"
               className="h-11 w-full rounded-xl border border-white/10 bg-zinc-950 px-3 outline-none focus:border-emerald-500/60"
             />
-            <ul className="mt-3 max-h-[50vh] divide-y divide-white/5 overflow-y-auto">
+            <ul className="mt-3 max-h-[70vh] divide-y divide-white/5 overflow-y-auto">
               {(pick.data ?? []).map((m) => (
                 <li key={`${m.type}-${m.id}`}>
                   <button onClick={() => assign(m)} className="flex w-full items-center gap-3 py-2.5 text-left active:bg-zinc-800">
