@@ -168,37 +168,35 @@ export default function TorrentPage() {
             </div>
           </div>
         ) : null}
-        {castEnabled && info.status === 'downloaded' ? (
-          <div className="mt-4 flex gap-2">
+        <div className="mt-4 flex gap-2">
+          {castEnabled && info.status === 'downloaded' ? (
             <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast()}>
               <Cast className="size-4" /> {castRecord ? 'Reenviar a DMM Cast' : 'Enviar a DMM Cast'}
             </Button>
-            {castRecord ? (
-              <a
-                href={castOpenUrl(castRecord)}
-                className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
-              >
-                Abrir en Stremio
-              </a>
-            ) : null}
-          </div>
-        ) : null}
+          ) : null}
+          {castRecord && castEnabled && info.status === 'downloaded' ? (
+            <a
+              href={castOpenUrl(castRecord)}
+              className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
+            >
+              Abrir en Stremio
+            </a>
+          ) : null}
+          <Button
+            loading={reinsert.isPending}
+            className={castEnabled && info.status === 'downloaded' ? 'shrink-0' : 'flex-1'}
+            title="Vuelve a añadirlo con los mismos archivos y borra este"
+            onClick={() =>
+              reinsert.mutate(
+                { info },
+                { onSuccess: (next) => navigate(`/torrent/${next.id}`, { replace: true }) },
+              )
+            }
+          >
+            <RotateCcw className="size-4" /> Reinsertar
+          </Button>
+        </div>
       </section>
-
-      <div className="grid grid-cols-1 gap-2 px-4 pt-3 pb-2 md:grid-cols-2">
-        <Button
-          loading={reinsert.isPending}
-          title="Vuelve a añadirlo con los mismos archivos y borra este"
-          onClick={() =>
-            reinsert.mutate(
-              { info },
-              { onSuccess: (next) => navigate(`/torrent/${next.id}`, { replace: true }) },
-            )
-          }
-        >
-          <RotateCcw className="size-4" /> Reinsertar
-        </Button>
-      </div>
 
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
         <h3 className="text-sm font-medium text-zinc-400">
