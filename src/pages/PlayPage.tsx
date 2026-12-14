@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, Copy, Download, ExternalLink, Play, Trash2, Tv, Zap } from 'lucide-react'
 import { rd, magnetFromHash, RdError, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
 import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
-import { useSettings, type Player } from '../store/settings'
+import { useSettings, type OfflineItem, type Player } from '../store/settings'
 import { toast } from '../store/toast'
 import { findSubtitles, subtitleBlobUrl, type SubtitleOption } from '../api/subtitles'
 import { offlineFile } from '../offline/store'
@@ -27,8 +27,19 @@ const EXTERNAL: { id: Player; label: string }[] = [
 /** /play?offline=clave: reproduce una descarga guardada en el dispositivo; si no, el flujo remoto. */
 export default function PlayPage() {
   const [params] = useSearchParams()
+  const offline = useSettings((s) => s.offline)
   const offlineKey = params.get('offline')
-  return offlineKey ? <OfflinePlayer id={offlineKey} /> : <PlayRemote />
+  // Si el archivo ya está guardado, se reproduce la copia sin consultar Real-Debrid
+  const hash = (params.get('hash') ?? '').toLowerCase()
+  const localKey = offlineKey ?? (hash ? findLocal(offline, hash, params.get('file'), params.get('f')) : undefined)
+  if (localKey && offline[localKey]) return <OfflinePlayer id={localKey} />
+  return <PlayRemote />
+}
+
+/** Clave de la copia local de un archivo: por id de archivo, o por nombre si solo se conoce el hash. */
+function findLocal(offline: Record<string, OfflineItem>, hash: string, fileId: string | null, fname: string | null) {
+  if (fileId) return `${hash}|${fileId}`
+  return Object.keys(offline).find((k) => k.startsWith(`${hash}|`) && (!fname || offline[k].filename === fname))
 }
 
 function OfflinePlayer({ id }: { id: string }) {

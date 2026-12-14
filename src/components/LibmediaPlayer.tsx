@@ -313,6 +313,33 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     if (opt) onMemo(extKey(opt), opt.lang)
   }
 
+  // Mientras se reproduce, la pantalla no se apaga (Screen Wake Lock). Safari lo suelta al ocultar la página,
+  // así que se vuelve a pedir al volver.
+  useEffect(() => {
+    if (!playing || !('wakeLock' in navigator)) return
+    let sentinel: WakeLockSentinel | null = null
+    let active = true
+    const request = () => {
+      navigator.wakeLock
+        .request('screen')
+        .then((l) => {
+          if (!active) l.release().catch(() => {})
+          else sentinel = l
+        })
+        .catch(() => {})
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') request()
+    }
+    request()
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', onVisible)
+      sentinel?.release().catch(() => {})
+    }
+  }, [playing])
+
   // El canvas debe seguir el tamaño del contenedor (al expandir, al cargar y al girar el móvil)
   useEffect(() => {
     const el = containerRef.current
