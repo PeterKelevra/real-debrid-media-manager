@@ -329,9 +329,10 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
               onClick={() => skip('left')}
               disabled={!ready}
               aria-label="Retroceder 10 segundos"
-              className="pointer-events-auto flex h-12 min-w-20 items-center justify-center gap-1.5 rounded-full bg-black/40 px-4 text-base font-semibold text-white disabled:opacity-40"
+              className="pointer-events-auto relative flex size-14 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
             >
-              <RotateCcw className="size-5" /> −10
+              <RotateCcw className="size-14 stroke-[1.25]" />
+              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-[11px] font-bold">−10</span>
             </button>
             <button
               onClick={togglePlay}
@@ -345,9 +346,10 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
               onClick={() => skip('right')}
               disabled={!ready}
               aria-label="Avanzar 10 segundos"
-              className="pointer-events-auto flex h-12 min-w-20 items-center justify-center gap-1.5 rounded-full bg-black/40 px-4 text-base font-semibold text-white disabled:opacity-40"
+              className="pointer-events-auto relative flex size-14 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
             >
-              <RotateCw className="size-5" /> +10
+              <RotateCw className="size-14 stroke-[1.25]" />
+              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-[11px] font-bold">+10</span>
             </button>
           </div>
 
