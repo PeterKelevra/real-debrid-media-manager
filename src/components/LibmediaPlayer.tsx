@@ -70,6 +70,22 @@ type Choice = string
  * Reproductor propio con libmedia (AVPlayer). El contenedor es un <div> normal:
  * "pantalla completa" es un modo expandido con CSS, así que iOS no cambia al reproductor del sistema.
  */
+/** Opción de pista en el panel de subtítulos. */
+function TrackOption({ active, onPick, children }: { active: boolean; onPick: () => void; children: React.ReactNode }) {
+  return (
+    <li>
+      <button
+        onClick={onPick}
+        aria-pressed={active}
+        className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left active:bg-white/10 ${active ? 'text-emerald-300' : ''}`}
+      >
+        <span className="w-4 shrink-0">{active ? '✓' : ''}</span>
+        <span className="min-w-0 break-words">{children}</span>
+      </button>
+    </li>
+  )
+}
+
 export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, resumeKey, onSubChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<AVPlayer | null>(null)
@@ -94,6 +110,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   const pendingStart = useRef(0)
   // Retardo de los subtítulos en ms (+ los retrasa, − los adelanta). Se mantiene al cambiar de pista.
   const [subDelay, setSubDelay] = useState(0)
+  // Panel de subtítulos (pistas y retardo)
+  const [subPanel, setSubPanel] = useState(false)
   const subDelayRef = useRef(0)
   subDelayRef.current = subDelay
   // null = automático (el primer subtítulo de búsqueda del idioma recordado)
@@ -439,47 +457,50 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           }`}
         >
           {hasSubs ? (
-            <div className="pointer-events-auto m-2 flex items-center gap-2 self-end">
-              {effective !== 'none' ? (
-                <div className="flex items-center gap-1 rounded-full bg-black/40 px-1 text-xs text-white">
-                  <button onClick={() => nudgeDelay(-100)} aria-label="Adelantar subtítulos 0,1 segundos" className="size-7 rounded-full active:bg-white/20">−</button>
-                  <span className="min-w-12 text-center tabular-nums">{(subDelay / 1000).toFixed(1)} s</span>
-                  <button onClick={() => nudgeDelay(100)} aria-label="Retrasar subtítulos 0,1 segundos" className="size-7 rounded-full active:bg-white/20">+</button>
+            <div className="relative m-2 self-end">
+              <button
+                onClick={() => setSubPanel((v) => !v)}
+                aria-label="Subtítulos"
+                aria-expanded={subPanel}
+                title={chosenLabel}
+                className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/40"
+              >
+                <Captions className={`size-5 drop-shadow ${effective === 'none' ? 'text-zinc-500' : 'text-white'}`} aria-hidden />
+              </button>
+              {subPanel ? (
+                <div className="pointer-events-auto absolute right-0 top-12 z-[3] w-72 max-w-[80vw] rounded-2xl bg-zinc-900/95 p-2 text-sm text-zinc-100 shadow-xl">
+                  <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Subtítulos</p>
+                  <ul className="max-h-56 overflow-y-auto">
+                    <TrackOption active={effective === 'none'} onPick={() => onChoose('none')}>
+                      Sin subtítulos
+                    </TrackOption>
+                    {embedded.length ? (
+                      <li className="px-2 pt-2 text-xs text-zinc-500">Incluidos en el archivo</li>
+                    ) : null}
+                    {embedded.map((e) => (
+                      <TrackOption key={`emb:${e.id}`} active={effective === `emb:${e.id}`} onPick={() => onChoose(`emb:${e.id}`)}>
+                        {e.label}
+                      </TrackOption>
+                    ))}
+                    {subs.length ? <li className="px-2 pt-2 text-xs text-zinc-500">Búsqueda</li> : null}
+                    {subs.map((o) => (
+                      <TrackOption key={`ext:${o.id}`} active={effective === `ext:${o.id}`} onPick={() => onChoose(`ext:${o.id}`)}>
+                        {o.label}
+                      </TrackOption>
+                    ))}
+                  </ul>
+                  {effective !== 'none' ? (
+                    <div className="mt-2 flex items-center justify-between border-t border-white/10 px-2 pt-2">
+                      <span className="text-xs text-zinc-400">Retardo</span>
+                      <div className="flex items-center gap-1">
+                        <button onClick={() => nudgeDelay(-100)} aria-label="Adelantar subtítulos 0,1 segundos" className="size-8 rounded-full bg-white/10 active:bg-white/20">−</button>
+                        <span className="min-w-14 text-center tabular-nums">{(subDelay / 1000).toFixed(1)} s</span>
+                        <button onClick={() => nudgeDelay(100)} aria-label="Retrasar subtítulos 0,1 segundos" className="size-8 rounded-full bg-white/10 active:bg-white/20">+</button>
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
-            <label
-              title={chosenLabel}
-              className="pointer-events-auto relative m-2 flex size-10 items-center justify-center self-end rounded-full bg-black/40"
-            >
-              <Captions className={`size-5 drop-shadow ${effective === 'none' ? 'text-zinc-500' : 'text-white'}`} aria-hidden />
-              {/* Selector nativo invisible encima del icono: al tocarlo se abre la lista */}
-              <select
-                value={effective}
-                onChange={(e) => onChoose(e.target.value)}
-                aria-label="Subtítulos"
-                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-              >
-              <option value="none">Sin subtítulos</option>
-              {embedded.length ? (
-                <optgroup label="Incluidos en el archivo">
-                  {embedded.map((e) => (
-                    <option key={`emb:${e.id}`} value={`emb:${e.id}`}>
-                      {e.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              {subs.length ? (
-                <optgroup label="Búsqueda">
-                  {subs.map((o) => (
-                    <option key={`ext:${o.id}`} value={`ext:${o.id}`}>
-                      {o.label}
-                    </option>
-                  ))}
-                </optgroup>
-              ) : null}
-              </select>
-            </label>
             </div>
           ) : null}
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
