@@ -271,7 +271,9 @@ export default function TorrentPage() {
                     {formatBytes(f.bytes)}
                     {f.path.split('/').length > 2 ? ` · ${f.path.split('/').slice(1, -1).join('/')}` : ''}
                   </p>
+                  {!isEditing ? <FileOfflineBar hash={info.hash} fileId={f.id} /> : null}
                 </div>
+                {!isEditing ? <FileOfflineDone hash={info.hash} fileId={f.id} /> : null}
                 {!isEditing && link ? <Play className="size-5 shrink-0 text-zinc-400" /> : null}
               </button>
               {!isEditing && link ? (
@@ -354,6 +356,25 @@ function subsIdFor(c: CastRecord | undefined, path?: string): string | undefined
 function subsIdFromPick(imdbId: string, path: string): string {
   const m = path.match(/s(\d{1,2})[ ._-]?e(\d{1,3})/i) ?? path.match(/\b(\d{1,2})x(\d{2,3})\b/i)
   return m ? `${imdbId}:${Number(m[1])}:${Number(m[2])}` : imdbId
+}
+
+/** Barra de progreso de la descarga sin conexión de un archivo (solo mientras descarga). */
+function FileOfflineBar({ hash, fileId }: { hash: string; fileId: number }) {
+  const prog = useOfflineProgress((s) => s.active[`${offlinePrefix(hash)}${fileId}`])
+  if (!prog || prog.error) return null
+  const pct = prog.size ? Math.round((prog.received / prog.size) * 100) : 0
+  return (
+    <div className="mt-1.5">
+      <ProgressBar value={pct} />
+      <p className="mt-0.5 text-[11px] text-emerald-300">Guardando para ver sin conexión · {pct}%</p>
+    </div>
+  )
+}
+
+/** Check junto al archivo cuando ya está guardado para ver sin conexión. */
+function FileOfflineDone({ hash, fileId }: { hash: string; fileId: number }) {
+  const done = useSettings((s) => !!s.offline[`${offlinePrefix(hash)}${fileId}`])
+  return done ? <CheckCircle2 aria-label="Disponible sin conexión" className="size-5 shrink-0 text-emerald-400" /> : null
 }
 
 /** Guardar un archivo para verlo sin conexión (estado: disponible, en curso o botón). */
