@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Info, Zap, Magnet, Copy, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Info, Zap, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
-import { magnetFromHash, type RdTorrent } from '../api/realdebrid'
+import { type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
-import { toast } from '../store/toast'
 import { useSettings, type StreamSort } from '../store/settings'
 import { useCastHash } from '../hooks/cast'
-import { copyText, cn, isActiveStatus, STATUS_LABEL } from '../lib/utils'
+import { cn, isActiveStatus, STATUS_LABEL } from '../lib/utils'
 import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
 
 type SortKey = StreamSort
@@ -517,21 +516,6 @@ function Streams({
                 Añadir solo este episodio
               </SheetAction>
             ) : null}
-            <SheetAction
-              icon={<Copy className="size-5" />}
-              onClick={async () => {
-                if (await copyText(magnetFromHash(picked.hash, name))) toast.success('Magnet copiado')
-                setPicked(null)
-              }}
-            >
-              Copiar magnet
-            </SheetAction>
-            <a
-              href={magnetFromHash(picked.hash, name)}
-              className="flex w-full items-center gap-4 rounded-xl px-2 py-3 text-zinc-100 active:bg-zinc-800"
-            >
-              <Magnet className="size-5" /> Abrir magnet en otra app
-            </a>
           </div>
         ) : null}
       </Sheet>

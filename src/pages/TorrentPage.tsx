@@ -8,8 +8,7 @@ import {
   Share2,
   Trash2,
   RotateCcw,
-  Magnet,
-  FileVideo,
+    FileVideo,
   File as FileIcon,
   ListChecks,
   CheckSquare,
@@ -20,7 +19,7 @@ import {
   Loader2,
   CheckCircle2,
 } from 'lucide-react'
-import { rd, magnetFromHash, type RdTorrentFile } from '../api/realdebrid'
+import { rd, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type CastRecord } from '../store/settings'
 import { useCastTorrent } from '../hooks/cast'
@@ -106,7 +105,6 @@ export default function TorrentPage() {
     return new Set(picked === 'all' ? info.files.map((f) => f.id) : picked)
   }
   const editSet = editing ?? (waiting ? defaultPick() : new Set<number>())
-  const magnet = magnetFromHash(info.hash, info.filename)
 
   function toggleFile(fid: number) {
     const next = new Set(editSet)
@@ -188,20 +186,6 @@ export default function TorrentPage() {
       </section>
 
       <div className="grid grid-cols-1 gap-2 px-4 pt-3 pb-2 md:grid-cols-2">
-        {/* Magnet y hash solo en escritorio: en móvil no tienen uso */}
-        <div className="hidden md:contents">
-          <Button onClick={async () => {
-            if (await copyText(magnet)) toast.success('Magnet copiado')
-          }}>
-            <Magnet className="size-4" /> Copiar magnet
-          </Button>
-          <Button onClick={async () => {
-            const r = await shareOrCopy({ title: info.filename, text: magnet })
-            if (r === 'copied') toast.success('Magnet copiado')
-          }}>
-            <Share2 className="size-4" /> Compartir magnet
-          </Button>
-        </div>
         <Button
           loading={reinsert.isPending}
           title="Vuelve a añadirlo con los mismos archivos y borra este"
