@@ -129,6 +129,11 @@ function PlayRemote() {
   const title = u?.filename ?? (target ? fileName(target.file.path) : info?.filename ?? name ?? 'Reproducir')
   const error = ensure.error ?? torrent.error ?? unrestrict.error
   const failed = info && statusTone(info.status) === 'error'
+  // Si este archivo está guardado para ver sin conexión, se reproduce la copia local
+  const localKey = info && target ? `${info.hash.toLowerCase()}|${target.file.id}` : ''
+  const hasLocal = useSettings.getState().offline[localKey]
+
+  if (hasLocal) return <OfflinePlayer id={localKey} />
 
   return (
     <>

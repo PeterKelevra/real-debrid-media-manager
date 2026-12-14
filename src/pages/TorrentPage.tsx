@@ -248,11 +248,11 @@ export default function TorrentPage() {
                   <p className="text-sm break-words text-zinc-100">{fileName(f.path)}</p>
                   <p className="mt-0.5 text-xs text-zinc-500">
                     {formatBytes(f.bytes)}
+                    {!isEditing ? <FileOfflineDone hash={info.hash} fileId={f.id} /> : null}
                     {f.path.split('/').length > 2 ? ` · ${f.path.split('/').slice(1, -1).join('/')}` : ''}
                   </p>
                   {!isEditing ? <FileOfflineBar hash={info.hash} fileId={f.id} /> : null}
                 </div>
-                {!isEditing ? <FileOfflineDone hash={info.hash} fileId={f.id} /> : null}
                 {!isEditing && link ? <Play className="size-5 shrink-0 text-zinc-400" /> : null}
               </button>
               {!isEditing && link ? (
@@ -353,7 +353,7 @@ function FileOfflineBar({ hash, fileId }: { hash: string; fileId: number }) {
 /** Check junto al archivo cuando ya está guardado para ver sin conexión. */
 function FileOfflineDone({ hash, fileId }: { hash: string; fileId: number }) {
   const done = useSettings((s) => !!s.offline[`${offlinePrefix(hash)}${fileId}`])
-  return done ? <HardDrive aria-label="Disponible sin conexión" className="size-5 shrink-0 text-emerald-400" /> : null
+  return done ? <HardDrive aria-label="Disponible sin conexión" className="ml-1.5 inline size-3.5 align-[-2px] text-emerald-400" /> : null
 }
 
 /** Guardar un archivo para verlo sin conexión (estado: disponible, en curso o botón). */
