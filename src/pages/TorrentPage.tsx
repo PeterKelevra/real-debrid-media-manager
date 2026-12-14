@@ -17,14 +17,17 @@ import {
   Tv,
   Cast,
   EllipsisVertical,
+  Loader2,
 } from 'lucide-react'
-import { rd, magnetFromHash, type RdTorrentFile } from '../api/realdebrid'
+import { rd, magnetFromHash, type RdTorrentFile, type RdTorrentInfo } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type CastRecord } from '../store/settings'
 import { useCastTorrent } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
 import { imdbFromOriginalName } from '../api/catalog'
 import { CastBadge } from '../components/ui'
+import { offlinePrefix, startTorrentOffline } from '../offline/start'
+import { useOfflineProgress } from '../offline/store'
 import { toast } from '../store/toast'
 import {
   copyText,
@@ -198,6 +201,7 @@ export default function TorrentPage() {
             <Share2 className="size-4" /> Compartir magnet
           </Button>
         </div>
+        <OfflineButton info={info} />
         <Button
           loading={reinsert.isPending}
           title="Vuelve a añadirlo con los mismos archivos y borra este"
@@ -349,6 +353,50 @@ function subsIdFor(c: CastRecord | undefined, path?: string): string | undefined
 function subsIdFromPick(imdbId: string, path: string): string {
   const m = path.match(/s(\d{1,2})[ ._-]?e(\d{1,3})/i) ?? path.match(/\b(\d{1,2})x(\d{2,3})\b/i)
   return m ? `${imdbId}:${Number(m[1])}:${Number(m[2])}` : imdbId
+}
+
+/** Descarga el vídeo de este torrent para verlo sin conexión (estado: disponible, en curso o botón). */
+function OfflineButton({ info }: { info: RdTorrentInfo }) {
+  const offline = useSettings((s) => s.offline)
+  const active = useOfflineProgress((s) => s.active)
+  const prefix = offlinePrefix(info.hash)
+  const doneKey = Object.keys(offline).find((k) => k.startsWith(prefix))
+  const runKey = Object.keys(active).find((k) => k.startsWith(prefix))
+  const [busy, setBusy] = useState(false)
+  if (doneKey) {
+    return (
+      <Button disabled>
+        <Download className="size-4" /> Disponible sin conexión
+      </Button>
+    )
+  }
+  if (runKey) {
+    const d = active[runKey]
+    const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
+    return (
+      <Button disabled>
+        <Loader2 className="size-4 animate-spin" /> Descargando {pct}%
+      </Button>
+    )
+  }
+  return (
+    <Button
+      loading={busy}
+      onClick={async () => {
+        setBusy(true)
+        try {
+          await startTorrentOffline(info)
+          toast.success('Descarga iniciada')
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : 'No se pudo descargar')
+        } finally {
+          setBusy(false)
+        }
+      }}
+    >
+      <Download className="size-4" /> Descargar sin conexión
+    </Button>
+  )
 }
 
 export function FileSheet({

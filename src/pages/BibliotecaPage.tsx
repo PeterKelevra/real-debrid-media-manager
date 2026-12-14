@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Cast, FileQuestion, Library, Pencil, Search, Star, X } from 'lucide-react'
+import { Cast, CheckCircle2, FileQuestion, Library, Pencil, Search, Star, X } from 'lucide-react'
 import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
 import type { RdTorrent } from '../api/realdebrid'
 import { useCatalogSearch, useTorrentInfo, useTorrents } from '../hooks/rd'
@@ -36,7 +36,7 @@ function sortEntries(list: Entry[], sort: LibraryMetaSort): Entry[] {
   return arr.sort((a, b) => year(b) - year(a))
 }
 
-function LibraryCard({ entry, onEdit, casted }: { entry: Entry; onEdit: (e: Entry) => void; casted: boolean }) {
+function LibraryCard({ entry, onEdit, casted, offline }: { entry: Entry; onEdit: (e: Entry) => void; casted: boolean; offline: boolean }) {
   const m = entry.meta
   return (
     <div>
@@ -50,6 +50,15 @@ function LibraryCard({ entry, onEdit, casted }: { entry: Entry; onEdit: (e: Entr
             className="pointer-events-none absolute top-1 right-1 flex size-7 items-center justify-center rounded-full bg-violet-500/80 text-white"
           >
             <Cast className="size-3.5" />
+          </span>
+        ) : null}
+        {offline ? (
+          <span
+            title="Disponible sin conexión"
+            aria-label="Disponible sin conexión"
+            className="pointer-events-none absolute bottom-1 left-1 flex size-7 items-center justify-center rounded-full bg-emerald-500/80 text-white"
+          >
+            <CheckCircle2 className="size-3.5" />
           </span>
         ) : null}
         <button
@@ -90,6 +99,9 @@ export default function BibliotecaPage() {
   const libraryMap = useSettings((st) => st.libraryMap)
   const castHistory = useSettings((st) => st.castHistory)
   const castedHashes = useMemo(() => new Set(castHistory.map((c) => c.hash)), [castHistory])
+  // Torrents que tienen algún archivo descargado para ver sin conexión (clave = hash|archivo)
+  const offline = useSettings((st) => st.offline)
+  const offlineHashes = useMemo(() => new Set(Object.keys(offline).map((k) => k.split('|')[0])), [offline])
   const items = useLibraryMeta(data ?? [])
 
   // Asociaciones por archivo (hash|fileId): cada archivo de una colección es un título
@@ -241,7 +253,12 @@ export default function BibliotecaPage() {
             <ul className="grid grid-cols-3 gap-x-3 gap-y-4 px-4 pb-6 sm:grid-cols-4 md:grid-cols-5">
               {titles.map((e) => (
                 <li key={e.key}>
-                  <LibraryCard entry={e} onEdit={onEdit} casted={castedHashes.has(e.torrent.hash.toLowerCase())} />
+                  <LibraryCard
+                    entry={e}
+                    onEdit={onEdit}
+                    casted={castedHashes.has(e.torrent.hash.toLowerCase())}
+                    offline={offlineHashes.has(e.torrent.hash.toLowerCase())}
+                  />
                 </li>
               ))}
             </ul>
