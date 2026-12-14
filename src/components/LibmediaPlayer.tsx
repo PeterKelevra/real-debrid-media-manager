@@ -325,6 +325,13 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   const shown = seeking ?? time
   const pct = duration ? Math.min(100, (shown / duration) * 100) : 0
   const hasSubs = embedded.length > 0 || subs.length > 0
+  // Texto de la pista elegida: el selector se ajusta a él (sin el ancho de la opción más larga)
+  const chosenLabel =
+    effective === 'none'
+      ? 'Sin subtítulos'
+      : effective.startsWith('emb:')
+        ? embedded.find((e) => `emb:${e.id}` === effective)?.label ?? ''
+        : subs.find((o) => `ext:${o.id}` === effective)?.label ?? ''
 
   return (
     <>
@@ -375,11 +382,16 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           {hasSubs ? (
             <label className="pointer-events-auto flex items-center justify-end gap-1.5 self-end p-2 text-white">
               <Captions className="size-5 shrink-0 drop-shadow" aria-hidden />
+            {/* El selector mide lo que el texto elegido (span invisible); el select va encima, sin aportar ancho */}
+            <div className="relative min-w-0 max-w-[60%]">
+            <span aria-hidden className="invisible block rounded-lg px-2 py-1 text-xs whitespace-pre">
+              {chosenLabel}
+            </span>
             <select
               value={effective}
               onChange={(e) => onChoose(e.target.value)}
               aria-label="Subtítulos"
-              className="max-w-[60%] rounded-lg bg-black/60 px-2 py-1 text-xs text-white outline-none"
+              className="absolute inset-0 h-full w-full rounded-lg bg-black/60 px-2 py-1 text-xs text-white outline-none"
             >
               <option value="none">Sin subtítulos</option>
               {embedded.length ? (
@@ -401,6 +413,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
                 </optgroup>
               ) : null}
             </select>
+            </div>
             </label>
           ) : null}
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
