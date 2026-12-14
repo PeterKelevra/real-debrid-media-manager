@@ -1,0 +1,32 @@
+{
+  "name": "RD Media Manager",
+  "identifier": "com.pedropena.rdmanager.source",
+  "subtitle": "Real-Debrid, biblioteca y reproductor",
+  "description": "Source de SideStore para instalar y actualizar RD Media Manager.",
+  "iconURL": "https://raw.githubusercontent.com/PeterKelevra/real-debrid-media-manager/main/ios/RDManager/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/PeterKelevra/real-debrid-media-manager",
+  "tintColor": "10B981",
+  "apps": [
+    {
+      "name": "RD Media Manager",
+      "bundleIdentifier": "com.pedropena.rdmanager",
+      "developerName": "Pedro Peña",
+      "subtitle": "Real-Debrid, biblioteca y reproductor",
+      "localizedDescription": "Cliente personal de Real-Debrid: biblioteca, fuentes, descargas sin conexión y DMM Cast.",
+      "iconURL": "https://raw.githubusercontent.com/PeterKelevra/real-debrid-media-manager/main/ios/RDManager/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "10B981",
+      "category": "entertainment",
+      "versions": [
+        {
+          "version": "1.0",
+          "buildVersion": "106",
+          "date": "2026-12-14",
+          "localizedDescription": "Primera versión para SideStore",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.0/RDManager-1.0.ipa",
+          "size": 19549426,
+          "minOSVersion": "17.0"
+        }
+      ]
+    }
+  ]
+}
