@@ -53,7 +53,7 @@ function OfflinePlayer({ id }: { id: string }) {
           <Step text="Abriendo el archivo…" />
         ) : (
           <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-            <LibmediaPlayer src={file.data} ext={extOf(item.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={id} />
+            <LibmediaPlayer src={file.data} ext={extOf(item.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={`${item.filename}|${item.size}`} />
           </Suspense>
         )}
         {item ? <p className="text-xs text-zinc-500">Reproducción sin conexión · {formatBytes(item.size)}</p> : null}
@@ -181,7 +181,7 @@ function PlayRemote() {
             {hasLocal && localFile.data ? (
               // Copia guardada en el dispositivo: se reproduce sin conexión; el resto de la pantalla no cambia
               <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-                <LibmediaPlayer src={localFile.data} ext={extOf(u.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={localKey} />
+                <LibmediaPlayer src={localFile.data} ext={extOf(u.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={`${u.filename}|${u.filesize}`} />
               </Suspense>
             ) : (
               <VideoPlayer
