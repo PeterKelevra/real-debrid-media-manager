@@ -309,6 +309,7 @@ export default function TorrentPage() {
         originalName={info.original_filename}
         castRecord={castRecord}
         hash={info.hash}
+        torrentName={info.filename}
       />
 
       <ImdbPicker
@@ -357,7 +358,7 @@ function FileOfflineDone({ hash, fileId }: { hash: string; fileId: number }) {
 }
 
 /** Guardar un archivo para verlo sin conexión (estado: disponible, en curso o botón). */
-function OfflineFileAction({ hash, fileId, u }: { hash: string; fileId: number; u: { download: string; filename: string; filesize: number } }) {
+function OfflineFileAction({ hash, fileId, u, torrentName }: { hash: string; fileId: number; u: { download: string; filename: string; filesize: number }; torrentName?: string }) {
   const key = `${offlinePrefix(hash)}${fileId}`
   const done = useSettings((s) => !!s.offline[key])
   const prog = useOfflineProgress((s) => s.active[key])
@@ -388,7 +389,7 @@ function OfflineFileAction({ hash, fileId, u }: { hash: string; fileId: number; 
       onClick={async () => {
         setBusy(true)
         try {
-          await startFileOffline(hash, fileId, u)
+          await startFileOffline(hash, fileId, u, torrentName)
           toast.success('Descarga iniciada')
         } catch (e) {
           toast.error(e instanceof Error ? e.message : 'No se pudo descargar')
@@ -409,6 +410,7 @@ export function FileSheet({
   originalName,
   castRecord,
   hash,
+  torrentName,
 }: {
   target: { file?: RdTorrentFile; link: string; title?: string } | null
   onClose: () => void
@@ -418,6 +420,8 @@ export function FileSheet({
   castRecord?: CastRecord
   /** Hash del torrent (para la clave de las descargas sin conexión). */
   hash?: string
+  /** Nombre del torrent (para identificar el título como hace la Biblioteca). */
+  torrentName?: string
 }) {
   const navigate = useNavigate()
   const player = useSettings((s) => s.player)
@@ -486,7 +490,7 @@ export function FileSheet({
               Streaming RD (enlace)
             </ActionLink>
           ) : null}
-          {hash && target?.file ? <OfflineFileAction hash={hash} fileId={target.file.id} u={u} /> : null}
+          {hash && target?.file ? <OfflineFileAction hash={hash} fileId={target.file.id} u={u} torrentName={torrentName} /> : null}
           <SheetAction
             icon={<Copy className="size-5" />}
             onClick={async () => {
