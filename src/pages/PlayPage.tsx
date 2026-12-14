@@ -205,7 +205,6 @@ function VideoPlayer({
   const setSubLang = (lang: string) => useSettings.getState().update({ subtitleLang: lang })
   const subKey = useSettings((s) => s.subtitleKey)
   const setSubMemo = (key: string, lang: string) => useSettings.getState().update({ subtitleKey: key, subtitleLang: lang })
-  const inAppPlayer = useSettings((s) => s.inAppPlayer)
   // Subtítulo elegido (id). null = automático: el primero del idioma recordado
   const [subId, setSubId] = useState<string | null>(null)
   const opt = subId === '' ? undefined : subs.find((o) => o.id === subId) ?? subs.find((o) => o.lang === subLang)
@@ -285,7 +284,7 @@ function VideoPlayer({
   ) : null
 
   // Reproductor propio (libmedia): reproduce el archivo original (MKV, AC3/DTS) sin pasar por <video>
-  if (inAppPlayer === 'libmedia' && direct) {
+  if (direct) {
     return (
       <div className="space-y-2">
         <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
