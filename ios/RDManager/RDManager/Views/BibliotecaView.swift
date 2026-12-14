@@ -1,0 +1,331 @@
+import SwiftUI
+
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case name, year, rating
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .name: return "Nombre"
+        case .year: return "Año"
+        case .rating: return "Valoración"
+        }
+    }
+}
+
+/// Destino al pulsar una carátula o una fila: un torrent entero o un archivo concreto de una colección.
+enum LibraryRoute: Hashable {
+    case torrent(RDTorrent)
+    case file(name: String, link: String, imdbId: String, type: MediaType)
+}
+
+/// Torrent (y archivo, si es una colección) que se está asociando a mano.
+struct AssignTarget: Identifiable {
+    let id = UUID()
+    let torrent: RDTorrent
+    let fileId: Int?
+}
+
+/// Biblioteca con carátulas: torrents identificados (y archivos de colecciones) y los demás en "Sin identificar".
+struct BibliotecaView: View {
+    @ObservedObject private var index = LibraryIndex.shared
+    @ObservedObject private var offline = OfflineStore.shared
+    @ObservedObject private var cast = CastStore.shared
+    @AppStorage("libraryMediaType") private var typeRaw = MediaType.movie.rawValue
+    @AppStorage("libraryQuery") private var query = ""
+    @AppStorage("librarySort") private var sortRaw = LibrarySort.name.rawValue
+    @State private var torrents: [RDTorrent] = []
+    /// Detalle de los torrents con archivos asociados (para saber sus vídeos y enlaces)
+    @State private var infos: [String: RDTorrentInfo] = [:]
+    @State private var loading = false
+    @State private var errorText: String?
+    @State private var assigning: AssignTarget?
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+
+    private var type: MediaType { MediaType(rawValue: typeRaw) ?? .movie }
+    private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .name }
+    private var words: [String] { query.lowercased().split(separator: " ").map(String.init) }
+
+    private struct Entry: Identifiable {
+        let id: String
+        let meta: MetaPreview
+        let route: LibraryRoute
+        let torrent: RDTorrent
+        let fileId: Int?
+    }
+
+    private var entries: [Entry] {
+        var all: [Entry] = []
+        for t in torrents {
+            if let m = index.identified[t.hash.lowercased()] {
+                all.append(Entry(id: "t:\(t.id)", meta: m, route: .torrent(t), torrent: t, fileId: nil))
+            }
+        }
+        for (key, m) in index.fileIdentified {
+            let parts = key.split(separator: "|")
+            guard parts.count == 2, let fileId = Int(parts[1]),
+                  let t = torrents.first(where: { $0.hash.lowercased() == String(parts[0]) }),
+                  let info = infos[t.hash.lowercased()],
+                  let f = info.files.first(where: { $0.id == fileId }),
+                  let link = info.linkByFile[fileId] else { continue }
+            let name = (f.path as NSString).lastPathComponent
+            all.append(Entry(id: "f:\(key)", meta: m, route: .file(name: name, link: link, imdbId: m.id, type: m.type), torrent: t, fileId: fileId))
+        }
+        var seen = Set<String>()
+        var out: [Entry] = []
+        for e in all where e.meta.type == type {
+            let name = e.meta.name.lowercased()
+            guard words.allSatisfy({ name.contains($0) }) else { continue }
+            guard seen.insert("\(e.meta.type.rawValue):\(e.meta.id)").inserted else { continue }
+            out.append(e)
+        }
+        return out.sorted(by: sortPredicate)
+    }
+
+    /// Torrents sin identificar. Los que tienen todos sus vídeos asociados a archivos no aparecen.
+    private var unidentified: [RDTorrent] {
+        torrents.filter { t in
+            let h = t.hash.lowercased()
+            guard index.attempted.contains(h), index.identified[h] == nil, !fullyMapped(t) else { return false }
+            let f = t.filename.lowercased()
+            return words.allSatisfy { f.contains($0) }
+        }
+    }
+
+    private func fullyMapped(_ t: RDTorrent) -> Bool {
+        let h = t.hash.lowercased()
+        guard let info = infos[h] else { return false }
+        let videos = info.files.filter { isVideoPath($0.path) }
+        return !videos.isEmpty && videos.allSatisfy { index.fileIdentified["\(h)|\($0.id)"] != nil }
+    }
+
+    private var pending: Int { torrents.filter { !index.attempted.contains($0.hash.lowercased()) }.count }
+
+    private func sortPredicate(_ a: Entry, _ b: Entry) -> Bool {
+        switch sort {
+        case .name:
+            return a.meta.name.localizedCompare(b.meta.name) == .orderedAscending
+        case .rating:
+            return (Double(a.meta.imdbRating ?? "") ?? 0) > (Double(b.meta.imdbRating ?? "") ?? 0)
+        case .year:
+            return (Int((a.meta.releaseInfo ?? "").prefix(4)) ?? 0) > (Int((b.meta.releaseInfo ?? "").prefix(4)) ?? 0)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let errorText {
+                        Text(errorText).foregroundStyle(.red).padding(.horizontal)
+                    }
+                    if pending > 0 {
+                        Text("Identificando \(pending)…")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                            .padding(.horizontal)
+                    }
+                    if entries.isEmpty && pending == 0 && !loading {
+                        ContentUnavailableView(type == .movie ? "Sin películas" : "Sin series",
+                                               systemImage: "books.vertical",
+                                               description: Text("Los torrents identificados aparecen aquí con su carátula."))
+                            .padding(.top, 40)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 16) {
+                            ForEach(entries) { e in
+                                NavigationLink(value: e.route) {
+                                    PosterCard(meta: e.meta,
+                                               offline: offlineDone(e.torrent.hash),
+                                               downloading: downloadPercent(e.torrent.hash),
+                                               casted: castedHashes.contains(e.torrent.hash.lowercased()))
+                                }
+                                .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button("Cambiar título", systemImage: "pencil") {
+                                        assigning = AssignTarget(torrent: e.torrent, fileId: e.fileId)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    if !unidentified.isEmpty {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("Sin identificar (\(unidentified.count))")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.textSecondary)
+                                .padding(.horizontal, 16)
+                                .padding(.bottom, 8)
+                            ForEach(unidentified) { t in
+                                HStack(spacing: 12) {
+                                    NavigationLink(value: LibraryRoute.torrent(t)) {
+                                        Text(t.filename.wrapFriendly).font(.subheadline).lineLimit(2)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                    .buttonStyle(.plain)
+                                    Button {
+                                        assigning = AssignTarget(torrent: t, fileId: nil)
+                                    } label: {
+                                        Label("Asociar", systemImage: "magnifyingglass")
+                                            .labelStyle(.iconOnly)
+                                            .font(.body)
+                                            .foregroundStyle(Theme.accent)
+                                            .frame(width: 36, height: 36)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("Asociar título")
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                Divider().padding(.leading, 16)
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: LibraryRoute.self) { route in
+                switch route {
+                case .torrent(let t):
+                    TorrentDetailView(torrent: t, meta: index.identified[t.hash.lowercased()])
+                case .file(let name, let link, let imdbId, let type):
+                    PlayFileView(title: name, link: link, imdbId: imdbId, mediaType: type)
+                }
+            }
+            .sheet(item: $assigning, onDismiss: { Task { await loadInfos() } }) { target in
+                AssignTitleView(torrent: target.torrent, fileId: target.fileId)
+            }
+            .refreshable { await refresh() }
+            .onAppear { Task { await refresh() } }
+            .themed()
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 16) {
+            MediaTypeMenu(selection: Binding(get: { type }, set: { typeRaw = $0.rawValue }))
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
+                    TextField("Buscar en la biblioteca", text: $query)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    if !query.isEmpty {
+                        Button { query = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.textSecondary)
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 44)
+                .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+
+                Menu {
+                    Picker("Orden", selection: $sortRaw) {
+                        ForEach(LibrarySort.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(sort.label).font(.subheadline)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Theme.background)
+    }
+
+    /// Torrents enviados a DMM Cast (hash en minúsculas)
+    private var castedHashes: Set<String> { Set(cast.records.map { $0.hash.lowercased() }) }
+
+    private func offlineDone(_ hash: String) -> Bool {
+        let prefix = hash.lowercased() + "|"
+        return offline.items.contains { $0.key.hasPrefix(prefix) }
+    }
+
+    private func downloadPercent(_ hash: String) -> Int? {
+        let prefix = hash.lowercased() + "|"
+        guard let d = offline.running.first(where: { $0.key.hasPrefix(prefix) && $0.error == nil }) else { return nil }
+        return Int(d.progress * 100)
+    }
+
+    private func refresh() async {
+        guard !loading else { return }
+        loading = true
+        errorText = nil
+        defer { loading = false }
+        do {
+            torrents = try await RealDebridAPI.shared.torrents()
+        } catch {
+            errorText = error.localizedDescription
+            return
+        }
+        await index.identify(torrents, casts: CastStore.shared.records)
+        await loadInfos()
+    }
+
+    /// Carga el detalle de los torrents con archivos asociados (una sola vez por torrent).
+    private func loadInfos() async {
+        let withFiles = Set(index.fileIdentified.keys.compactMap { $0.split(separator: "|").first.map { String($0) } })
+        for t in torrents {
+            let h = t.hash.lowercased()
+            guard withFiles.contains(h), infos[h] == nil else { continue }
+            if let info = try? await RealDebridAPI.shared.torrentInfo(id: t.id) {
+                infos[h] = info
+            }
+        }
+    }
+}
+
+/// Carátula de la biblioteca, con insignias de descarga sin conexión y de DMM Cast.
+struct PosterCard: View {
+    let meta: MetaPreview
+    var offline: Bool = false
+    var downloading: Int?
+    var casted: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PosterImage(url: meta.poster)
+                .overlay(alignment: .topTrailing) {
+                    if casted {
+                        CastIcon(size: 12, color: .white)
+                            .padding(5)
+                            .background(Color.purple.opacity(0.85), in: Circle())
+                            .padding(6)
+                            .accessibilityLabel("Enviado a DMM Cast")
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if let downloading {
+                        Text("\(downloading)%")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Theme.accent.opacity(0.9), in: Capsule())
+                            .padding(6)
+                    } else if offline {
+                        Image(systemName: "internaldrive.fill")
+                            .font(.caption)
+                            .padding(5)
+                            .background(.black.opacity(0.6), in: Circle())
+                            .padding(6)
+                    }
+                }
+            Text(meta.name).font(.caption).lineLimit(2)
+            HStack(spacing: 4) {
+                if let year = meta.releaseInfo { Text(year) }
+                if let rating = meta.imdbRating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon) }
+            }
+            .font(.caption2)
+            .foregroundStyle(Theme.textSecondary)
+        }
+    }
+}

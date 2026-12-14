@@ -1,0 +1,542 @@
+import SwiftUI
+
+/// Detalle de un torrent como en la web: estado, archivos (reproducir, guardar sin conexión, cambiar selección),
+/// reinsertar y borrar.
+struct TorrentDetailView: View {
+    let torrent: RDTorrent
+    /// Título identificado (carátula y descripción); si no hay, se muestra el nombre del torrent
+    var meta: MetaPreview? = nil
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var offline = OfflineStore.shared
+    @State private var info: RDTorrentInfo?
+    @State private var errorText: String?
+    /// Archivos elegidos mientras se cambia la selección (nil = no se está cambiando)
+    @State private var selection: Set<Int>?
+    @State private var busy = false
+    @State private var confirmDelete = false
+    @State private var playTarget: PlayTarget?
+    @State private var description: String?
+    @State private var backdrop: String?
+    @ObservedObject private var cast = CastStore.shared
+    @AppStorage("castEnabled") private var castEnabled = false
+    @State private var castMessage: String?
+    @State private var notice: String?
+    @State private var shareItem: ShareItem?
+    @State private var fileMenu: FileMenu?
+    @Environment(\.openURL) private var openURL
+    @State private var askImdb = false
+    @State private var imdbInput = ""
+
+    /// Archivo cuyas opciones (tres puntos) se están mostrando
+    struct FileMenu: Identifiable {
+        let id = UUID()
+        let name: String
+        let link: String
+        let key: String
+    }
+
+    struct ShareItem: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
+    struct PlayTarget: Identifiable {
+        let id = UUID()
+        let name: String
+        let link: String
+    }
+
+    var body: some View {
+        List {
+            if let info {
+                Section {
+                    header(info)
+                    if castEnabled, info.status == "downloaded" || castRecord(info) != nil {
+                        HStack(spacing: 8) {
+                            if info.status == "downloaded" {
+                                Button {
+                                    Task { await sendToCast(info) }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        CastIcon(size: 16, color: Theme.accent)
+                                        Text(castRecord(info) == nil ? "Enviar a DMM Cast" : "Reenviar a DMM Cast")
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(Theme.accent)
+                                .disabled(busy)
+                            }
+                            if let record = castRecord(info), let url = CastStore.stremioURL(record) {
+                                Link(destination: url) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.up.right.square")
+                                        Text("Abrir en Stremio")
+                                            .lineLimit(1)
+                                            .minimumScaleFactor(0.8)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.secondary)
+                            }
+                        }
+                        .buttonBorderShape(.roundedRectangle(radius: 12))
+                    }
+                    if let castMessage {
+                        Text(castMessage).font(.caption).foregroundStyle(Theme.textSecondary)
+                    }
+                    if let notice {
+                        Text(notice).font(.caption).foregroundStyle(Theme.accent)
+                    }
+                }
+                // Sin tarjeta, separadores ni márgenes extra, como la cabecera de la ficha de Explorar
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                Section {
+                    ForEach(sortedFiles(info), id: \.id) { f in
+                        fileRow(f, info: info)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                    }
+                } header: {
+                    // Como en la web: título a la izquierda y "Cambiar selección" a la derecha
+                    let chosen = info.files.filter { $0.selected == 1 }.count
+                    let total = info.files.count
+                    HStack {
+                        Text("Archivos (\(chosen)/\(total))")
+                        Spacer()
+                        if info.files.count > 1 {
+                            Button {
+                                selection = selection == nil ? Set(info.files.filter { $0.selected == 1 }.map(\.id)) : nil
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: selection == nil ? "checklist" : "xmark")
+                                    Text(selection == nil ? "Cambiar selección" : "Cancelar")
+                                }
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.accent)
+                                .textCase(nil)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+        }
+        .overlay {
+            if info == nil && errorText == nil { ProgressView() }
+            if let errorText { Text(errorText).foregroundStyle(.red).padding() }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let selection, let info {
+                HStack(spacing: 12) {
+                    Button(selection.count == info.files.count ? "Ninguno" : "Todos") {
+                        self.selection = selection.count == info.files.count ? [] : Set(info.files.map(\.id))
+                    }
+                    .buttonStyle(.bordered)
+                    Button("\(info.status == "waiting_files_selection" ? "Descargar" : "Aplicar") (\(selection.count))") {
+                        Task { await apply(Array(selection).sorted(), info: info) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(selection.isEmpty || busy)
+                }
+                .frame(maxWidth: .infinity)
+                .padding()
+                .background(.ultraThinMaterial)
+            }
+        }
+        .listStyle(.plain)
+        .listSectionSpacing(.compact)
+        .background(alignment: .top) {
+            backdropView
+                .frame(height: 380)
+                .clipped()
+                .ignoresSafeArea(edges: .top)
+        }
+        .sheet(item: $shareItem) { ShareSheet(items: [$0.url]) }
+        .confirmationDialog(fileMenu?.name ?? "", isPresented: Binding(get: { fileMenu != nil }, set: { if !$0 { fileMenu = nil } }), titleVisibility: .visible) {
+            if let m = fileMenu {
+                Button("Ver aquí") {
+                    playTarget = PlayTarget(name: m.name, link: m.link)
+                }
+                if offline.saved(m.key) == nil, offline.download(m.key) == nil {
+                    Button("Guardar para ver sin conexión") {
+                        Task { await offline.start(key: m.key, title: m.name, link: m.link) }
+                    }
+                }
+                Button("Copiar enlace") {
+                    Task {
+                        guard let url = await downloadURL(m.link) else { return }
+                        UIPasteboard.general.string = url.absoluteString
+                        notice = "Enlace copiado"
+                    }
+                }
+                Button("Compartir enlace") {
+                    Task {
+                        guard let url = await downloadURL(m.link) else { return }
+                        shareItem = ShareItem(url: url)
+                    }
+                }
+                Button("Descargar archivo") {
+                    Task {
+                        guard let url = await downloadURL(m.link) else { return }
+                        openURL(url)
+                    }
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        }
+        .alert("ID de IMDb", isPresented: $askImdb) {
+            TextField("tt1234567", text: $imdbInput)
+                .textInputAutocapitalization(.never)
+            Button("Enviar") {
+                if let info { Task { await sendToCast(info, imdbId: imdbInput.trimmingCharacters(in: .whitespaces)) } }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("DMM no conoce este título. Escribe su ID de IMDb (tt…).")
+        }
+        .navigationTitle("Torrent")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) {
+                    confirmDelete = true
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .accessibilityLabel("Borrar torrent")
+            }
+        }
+        .confirmationDialog("¿Borrar este torrent?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Borrar", role: .destructive) { Task { await delete() } }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text(info?.filename ?? torrent.filename)
+        }
+        .fullScreenCover(item: $playTarget) { t in
+            NavigationStack {
+                PlayFileView(title: t.name, link: t.link, imdbId: meta?.id, mediaType: meta?.type ?? .movie)
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                await load()
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+            }
+        }
+        .themed()
+    }
+
+    // MARK: - Partes de la vista
+
+    /// Fondo difuminado de la ficha, como en Explorar.
+    @ViewBuilder
+    private var backdropView: some View {
+        if let backdrop, let url = URL(string: backdrop) {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFill().blur(radius: 24).opacity(0.35)
+            } placeholder: {
+                Color.clear
+            }
+            .overlay(LinearGradient(colors: [.clear, Theme.background], startPoint: .top, endPoint: .bottom))
+            .clipped()
+        } else {
+            Color.clear
+        }
+    }
+
+    @ViewBuilder
+    private func header(_ info: RDTorrentInfo) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let meta {
+                HStack(alignment: .top, spacing: 14) {
+                    AsyncImage(url: meta.poster.flatMap(URL.init(string:))) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        Theme.card
+                    }
+                    .frame(width: 110, height: 165)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(meta.name).font(.title3.bold())
+                        HStack(spacing: 6) {
+                            if let year = meta.releaseInfo { Text(year) }
+                            if let rating = meta.imdbRating {
+                                Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon)
+                            }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        if let description {
+                            Text(description).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } else {
+                Text(info.filename.wrapFriendly).font(.headline)
+            }
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Text(statusLabel(info.status))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(info.status == "downloaded" ? Theme.accent : Theme.textSecondary)
+                        if castRecord(info) != nil {
+                            HStack(spacing: 4) {
+                                CastIcon(size: 11, color: Color(red: 0.76, green: 0.71, blue: 1.0))
+                                Text("En Cast")
+                            }
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Color(red: 0.76, green: 0.71, blue: 1.0))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.purple.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        Text(ByteCountFormatter.string(fromByteCount: info.bytes, countStyle: .file))
+                        if let added = addedText(info.added) { Text("· \(added)") }
+                        if let seeders = info.seeders, seeders > 0 { Text("· \(seeders) seeds") }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                }
+                Spacer(minLength: 0)
+                if selection == nil {
+                    Button {
+                        Task { await reinsert(info) }
+                    } label: {
+                        Label("Reinsertar", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(Theme.accent)
+                    .controlSize(.small)
+                    .disabled(busy)
+                }
+            }
+            if isActive(info.status) {
+                ProgressView(value: Double(info.progress), total: 100)
+                    .tint(Theme.accent)
+                HStack {
+                    Text("\(info.progress)%")
+                    Spacer()
+                    if let speed = info.speed, speed > 0 {
+                        Text("\(ByteCountFormatter.string(fromByteCount: Int64(speed), countStyle: .file))/s")
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private func fileRow(_ f: RDTorrentFile, info: RDTorrentInfo) -> some View {
+        let link = info.linkByFile[f.id]
+        let key = OfflineStore.key(hash: info.hash, fileId: f.id)
+        let name = (f.path as NSString).lastPathComponent
+        let folder = f.path.split(separator: "/").dropLast().dropFirst().joined(separator: "/")
+        let checked = selection?.contains(f.id) ?? false
+
+        HStack(spacing: 4) {
+            Button {
+                if selection != nil {
+                    toggle(f.id)
+                } else if let link {
+                    playTarget = PlayTarget(name: name, link: link)
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    if selection != nil {
+                        Image(systemName: checked ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(checked ? Theme.accent : Theme.textSecondary)
+                    } else {
+                        Image(systemName: isVideo(name) ? "film" : "doc")
+                            .foregroundStyle(link != nil ? Theme.accent : Theme.textSecondary)
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name.wrapFriendly).lineLimit(2)
+                        HStack(spacing: 4) {
+                            Text(ByteCountFormatter.string(fromByteCount: f.bytes, countStyle: .file))
+                            if offline.saved(key) != nil {
+                                Image(systemName: "internaldrive.fill").foregroundStyle(Theme.accent)
+                            }
+                            if !folder.isEmpty { Text("· \(folder)").lineLimit(1) }
+                        }
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        if selection == nil, let d = offline.download(key) {
+                            ProgressView(value: d.progress).tint(Theme.accent)
+                            Text("Guardando para ver sin conexión · \(Int(d.progress * 100))%")
+                                .font(.caption2)
+                                .foregroundStyle(Theme.accent)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if selection == nil, link != nil {
+                        Image(systemName: "play.fill")
+                            .font(.body)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // Opciones del archivo: botón de tres puntos, como en la web
+            if selection == nil, let link {
+                Button {
+                    fileMenu = FileMenu(name: name, link: link, key: key)
+                } label: {
+                    Image(systemName: "ellipsis.vertical")
+                        .font(.body)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 36, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .opacity(selection == nil && f.selected == 0 ? 0.4 : 1)
+    }
+
+    /// Desbloquea el enlace de un archivo para copiarlo, compartirlo o descargarlo.
+    private func downloadURL(_ link: String) async -> URL? {
+        do {
+            let u = try await RealDebridAPI.shared.unrestrict(link: link)
+            guard let url = URL(string: u.download) else { throw URLError(.badURL) }
+            return url
+        } catch {
+            errorText = error.localizedDescription
+            return nil
+        }
+    }
+
+    // MARK: - Lógica
+
+    private func toggle(_ id: Int) {
+        guard var s = selection else { return }
+        if s.contains(id) { s.remove(id) } else { s.insert(id) }
+        selection = s
+    }
+
+    private func sortedFiles(_ info: RDTorrentInfo) -> [RDTorrentFile] {
+        info.files.sorted { a, b in
+            a.selected != b.selected ? a.selected > b.selected : a.path.localizedCompare(b.path) == .orderedAscending
+        }
+    }
+
+    private func load() async {
+        if let meta, description == nil, let detail = try? await Cinemeta.shared.meta(type: meta.type, id: meta.id) {
+            description = detail.description
+            backdrop = detail.background
+        }
+        do {
+            let next = try await RealDebridAPI.shared.torrentInfo(id: torrent.id)
+            info = next
+            // Si espera selección de archivos, se propone la selección por defecto (vídeos) como en la web
+            if next.status == "waiting_files_selection", selection == nil {
+                let videos = next.files.filter { isVideo($0.path) }.map(\.id)
+                selection = Set(videos.isEmpty ? next.files.map(\.id) : videos)
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func apply(_ ids: [Int], info: RDTorrentInfo) async {
+        busy = true
+        defer { busy = false }
+        do {
+            if info.status == "waiting_files_selection" {
+                try await RealDebridAPI.shared.selectFiles(id: info.id, files: ids)
+                selection = nil
+                await load()
+            } else {
+                _ = try await RealDebridAPI.shared.reinsert(hash: info.hash, name: info.filename, oldId: info.id, fileIds: ids)
+                dismiss()
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func reinsert(_ info: RDTorrentInfo) async {
+        busy = true
+        defer { busy = false }
+        let ids = info.files.filter { $0.selected == 1 }.map(\.id)
+        do {
+            _ = try await RealDebridAPI.shared.reinsert(hash: info.hash, name: info.filename, oldId: info.id, fileIds: ids)
+            dismiss()
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func castRecord(_ info: RDTorrentInfo) -> CastRecord? {
+        cast.records.first { $0.hash == info.hash.lowercased() }
+    }
+
+    private func sendToCast(_ info: RDTorrentInfo, imdbId: String? = nil) async {
+        busy = true
+        defer { busy = false }
+        castMessage = nil
+        do {
+            switch try await CastStore.shared.cast(info: info, imdbId: imdbId) {
+            case .done:
+                castMessage = "Enviado a DMM Cast. Ya aparece en Stremio."
+            case .needImdb:
+                askImdb = true
+            }
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func delete() async {
+        guard let info else { return }
+        do {
+            try await RealDebridAPI.shared.deleteTorrent(id: info.id)
+            dismiss()
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    private func isVideo(_ path: String) -> Bool {
+        let ext = (path as NSString).pathExtension.lowercased()
+        return ["mkv", "mp4", "avi", "m4v", "mov", "webm", "ts", "m2ts", "wmv", "flv", "mpg", "mpeg", "iso"].contains(ext)
+    }
+
+    private func isActive(_ status: String) -> Bool {
+        ["downloading", "uploading", "magnet_conversion", "queued", "compressing"].contains(status)
+    }
+
+    private func statusLabel(_ status: String) -> String {
+        switch status {
+        case "downloaded": return "Listo"
+        case "downloading": return "Descargando"
+        case "waiting_files_selection": return "Esperando selección de archivos"
+        case "magnet_conversion": return "Convirtiendo magnet"
+        case "queued": return "En cola"
+        case "uploading": return "Subiendo"
+        case "compressing": return "Comprimiendo"
+        case "magnet_error": return "Error de magnet"
+        case "error", "virus", "dead": return "Error"
+        default: return status
+        }
+    }
+
+    private func addedText(_ value: String?) -> String? {
+        guard let value else { return nil }
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = f.date(from: value) ?? ISO8601DateFormatter().date(from: value)
+        return date?.formatted(date: .abbreviated, time: .omitted)
+    }
+}
