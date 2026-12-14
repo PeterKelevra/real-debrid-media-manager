@@ -110,7 +110,7 @@ export default function DescargasPage() {
           {toRemove?.running ? 'Cancelar descarga' : 'Borrar del dispositivo'}
         </SheetAction>
         <SheetAction icon={<X className="size-5" />} onClick={() => setToRemove(null)}>
-          Volver
+          Cancelar
         </SheetAction>
       </Sheet>
     </>
