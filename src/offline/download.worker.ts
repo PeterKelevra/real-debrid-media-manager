@@ -36,11 +36,19 @@ async function run({ name, url, size }: StartMessage) {
       if (res.status !== 206) throw new Error(`El servidor respondió ${res.status} en lugar de 206`)
       const buf = new Uint8Array(await res.arrayBuffer())
       if (buf.byteLength !== end - pos + 1) throw new Error('Trozo incompleto')
-      ah.write(buf, { at: pos })
+      // write() puede escribir menos bytes de los pedidos: se repite hasta completar el trozo
+      let written = 0
+      while (written < buf.byteLength) {
+        const n = ah.write(buf.subarray(written), { at: pos + written })
+        if (n <= 0) throw new Error('Escritura incompleta en disco')
+        written += n
+      }
       pos += buf.byteLength
       post({ type: 'progress', received: pos })
     }
     ah.flush()
+    // Comprobación final: el archivo en disco debe tener exactamente el tamaño esperado
+    if (ah.getSize() !== size) throw new Error(`Tamaño incorrecto en disco (${ah.getSize()} de ${size})`)
     ah.close()
     post({ type: 'done' })
   } catch (e) {
