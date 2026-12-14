@@ -37,13 +37,8 @@ function useLaunchParams(): URLSearchParams {
 /** /play?offline=clave: reproduce una descarga guardada en el dispositivo; si no, el flujo remoto. */
 export default function PlayPage() {
   const params = useLaunchParams()
-  const offline = useSettings((s) => s.offline)
   const offlineKey = params.get('offline')
-  // Si el archivo ya está guardado, se reproduce la copia sin consultar Real-Debrid
-  const hash = (params.get('hash') ?? '').toLowerCase()
-  const localKey = offlineKey ?? (hash ? findLocal(offline, hash, params.get('file'), params.get('f')) : undefined)
-  if (localKey && offline[localKey]) return <OfflinePlayer id={localKey} />
-  return <PlayRemote />
+  return offlineKey ? <OfflinePlayer id={offlineKey} /> : <PlayRemote />
 }
 
 /** Clave de la copia local de un archivo: por id de archivo, o por nombre si solo se conoce el hash. */
@@ -95,6 +90,17 @@ function PlayRemote() {
   const qc = useQueryClient()
 
   // 1. Asegurar que el torrent está en RD (lo añade si hace falta)
+  // Copia guardada en el dispositivo para este archivo: se reproduce sin añadir nada a Real-Debrid
+  const offline = useSettings((s) => s.offline)
+  const localPre = hash ? findLocal(offline, hash, params.get('file'), filename ?? null) : undefined
+  const localFile = useQuery({
+    queryKey: ['offline-file', localPre ?? ''],
+    queryFn: () => offlineFile(localPre!),
+    enabled: !!localPre,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
+
   const ensure = useQuery({
     queryKey: ['play', 'ensure', params.get('id') ?? hash, filename ?? ''],
     queryFn: async () => {
@@ -111,6 +117,8 @@ function PlayRemote() {
           /* desaparecido: se vuelve a añadir */
         }
       }
+      // Con copia local no se añade nada: la pantalla reproduce el archivo guardado
+      if (localPre) return ''
       const info = await addAndSelect(magnetFromHash(hash, name), { onlyFilename: filename })
       qc.setQueryData(qk.torrent(info.id), info)
       qc.invalidateQueries({ queryKey: qk.torrents })
@@ -150,21 +158,12 @@ function PlayRemote() {
   const title = u?.filename ?? (target ? fileName(target.file.path) : info?.filename ?? name ?? 'Reproducir')
   const error = ensure.error ?? torrent.error ?? unrestrict.error
   const failed = info && statusTone(info.status) === 'error'
-  // Si este archivo está guardado para ver sin conexión, se reproduce la copia local
-  const localKey = info && target ? `${info.hash.toLowerCase()}|${target.file.id}` : ''
-  const hasLocal = useSettings.getState().offline[localKey]
   // Subtítulos de búsqueda también con la copia local (mismo idioma y misma pista recordados)
   const subList = useSubtitleList(subsId)
   const subLangPref = useSettings((s) => s.subtitleLang)
   const subKeyPref = useSettings((s) => s.subtitleKey)
   const setSubMemo = (key: string, lang: string) => useSettings.getState().update({ subtitleKey: key, subtitleLang: lang })
-  const localFile = useQuery({
-    queryKey: ['offline-file', localKey],
-    queryFn: () => offlineFile(localKey),
-    enabled: !!hasLocal,
-    staleTime: Infinity,
-    gcTime: 0,
-  })
+  const localItem = localPre ? offline[localPre] : undefined
 
   return (
     <>
@@ -172,7 +171,29 @@ function PlayRemote() {
       <div className="space-y-4 p-4">
         <p className="text-sm leading-snug break-words text-zinc-300">{title}</p>
 
-        {error instanceof RdError && error.code === 35 ? (
+        {localItem && localFile.data ? (
+          <>
+            <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
+              <LibmediaPlayer
+                src={localFile.data}
+                ext={extOf(localItem.filename)}
+                subs={subList}
+                lang={subLangPref}
+                memoKey={subKeyPref}
+                onMemo={setSubMemo}
+                resumeKey={`${localItem.filename}|${localItem.size}`}
+              />
+            </Suspense>
+            {u ? (
+              <>
+                <p className="flex items-center gap-1.5 text-xs text-zinc-500">
+                  <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
+                </p>
+                <ExternalActions url={u.download} subUrl={chosenSubUrl} />
+              </>
+            ) : null}
+          </>
+        ) : error instanceof RdError && error.code === 35 ? (
           <BlockedFile torrentId={ensure.data} />
         ) : error ? (
           <ErrorBox error={error} />
@@ -204,22 +225,15 @@ function PlayRemote() {
           <Step text="Generando enlace…" />
         ) : (
           <>
-            {hasLocal && localFile.data ? (
-              // Copia guardada en el dispositivo: se reproduce sin conexión; el resto de la pantalla no cambia
-              <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-                <LibmediaPlayer src={localFile.data} ext={extOf(u.filename)} subs={subList} lang={subLangPref} memoKey={subKeyPref} onMemo={setSubMemo} resumeKey={`${u.filename}|${u.filesize}`} />
-              </Suspense>
-            ) : (
-              <VideoPlayer
-                direct={u.download}
-                filename={u.filename}
-                hls={hls}
-                hlsLoading={!!u.streamable && transcode.isPending}
-                subsId={subsId}
-                resumeKey={`${u.filename}|${u.filesize}`}
-                onSubChange={setChosenSubUrl}
-              />
-            )}
+            <VideoPlayer
+              direct={u.download}
+              filename={u.filename}
+              hls={hls}
+              hlsLoading={!!u.streamable && transcode.isPending}
+              subsId={subsId}
+              resumeKey={`${u.filename}|${u.filesize}`}
+              onSubChange={setChosenSubUrl}
+            />
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
