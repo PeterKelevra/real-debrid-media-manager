@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AVPlayer, { Events } from '@libmedia/avplayer'
-import { Maximize, Minimize, Pause, Play } from 'lucide-react'
+import { Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
 import { Spinner } from './ui'
@@ -61,6 +61,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
   // Fase actual de la carga, para saber dónde se queda si no reproduce
   const [stage, setStage] = useState('Iniciando libmedia…')
   const [embedded, setEmbedded] = useState<EmbeddedSub[]>([])
+  // Controles visibles: se muestran al tocar la pantalla y se ocultan solos mientras se reproduce
+  const [showUi, setShowUi] = useState(true)
   // null = automático (el primer subtítulo de búsqueda del idioma recordado)
   const [choice, setChoice] = useState<Choice | null>(null)
 
@@ -246,6 +248,13 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     flashTimer.current = setTimeout(() => setSkipFlash(null), 600)
   }
 
+  useEffect(() => {
+    if (!playing || !showUi || seeking !== null) return
+    const t = setTimeout(() => setShowUi(false), 3000)
+    return () => clearTimeout(t)
+  }, [playing, showUi, seeking])
+
+  // Un toque alterna los controles; dos toques seguidos al mismo lado saltan 10 s
   function onZoneTap(e: React.PointerEvent<HTMLDivElement>) {
     const rect = e.currentTarget.getBoundingClientRect()
     const side: 'left' | 'right' = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
@@ -254,8 +263,10 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     if (prev && prev.side === side && now - prev.at < 350) {
       lastTap.current = null
       skip(side)
+      setShowUi(true)
     } else {
       lastTap.current = { at: now, side }
+      setShowUi((v) => !v)
     }
   }
 
@@ -281,12 +292,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
         {/* El vídeo ocupa toda el área; la barra de controles va encima, abajo */}
         <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
 
-        {/* Zona de toques (sobre el vídeo, sin la barra de controles) para el doble toque */}
-        <div
-          onPointerUp={onZoneTap}
-          className="absolute inset-x-0 top-0 bottom-14 z-[1] select-none"
-          aria-hidden
-        />
+        {/* Zona de toques: toda el área del vídeo (un toque alterna los controles, doble toque salta) */}
+        <div onPointerUp={onZoneTap} className="absolute inset-0 z-[1] select-none" aria-hidden />
 
         {skipFlash ? (
           <div
@@ -311,38 +318,64 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
           </div>
         ) : null}
 
-        <div className="absolute inset-x-0 bottom-0 flex items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pt-6 pb-3">
-          <button
-            onClick={togglePlay}
-            disabled={!ready}
-            aria-label={playing ? 'Pausar' : 'Reproducir'}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-white disabled:opacity-40"
-          >
-            {playing ? <Pause className="size-4" /> : <Play className="size-4 translate-x-px" />}
-          </button>
-          <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-zinc-300">{formatTime(shown)}</span>
-          <input
-            type="range"
-            min={0}
-            max={duration || 0}
-            step={1000}
-            value={shown}
-            disabled={!ready || !duration}
-            aria-label="Posición"
-            onChange={(e) => setSeeking(Number(e.target.value))}
-            onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-            onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-            className="h-1 min-w-0 flex-1 cursor-pointer accent-emerald-500"
-            style={{ backgroundSize: `${pct}% 100%` }}
-          />
-          <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">{formatTime(duration)}</span>
-          <button
-            onClick={() => setExpanded((v) => !v)}
-            aria-label={expanded ? 'Salir de pantalla completa' : 'Pantalla completa'}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
-          >
-            {expanded ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
-          </button>
+        {/* Capa de controles: no captura toques en el vacío (se pasa al vídeo) */}
+        <div
+          className={`absolute inset-0 z-[2] flex flex-col justify-between transition-opacity duration-200 ${
+            showUi && !error ? 'opacity-100' : 'pointer-events-none opacity-0'
+          }`}
+        >
+          <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
+            <button
+              onClick={() => skip('left')}
+              disabled={!ready}
+              aria-label="Retroceder 10 segundos"
+              className="pointer-events-auto flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
+            >
+              <RotateCcw className="size-6" />
+            </button>
+            <button
+              onClick={togglePlay}
+              disabled={!ready}
+              aria-label={playing ? 'Pausar' : 'Reproducir'}
+              className="pointer-events-auto flex size-16 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
+            >
+              {playing ? <Pause className="size-8" /> : <Play className="size-8 translate-x-0.5" />}
+            </button>
+            <button
+              onClick={() => skip('right')}
+              disabled={!ready}
+              aria-label="Avanzar 10 segundos"
+              className="pointer-events-auto flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
+            >
+              <RotateCw className="size-6" />
+            </button>
+          </div>
+
+          <div className="pointer-events-auto flex items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pt-6 pb-3">
+            <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-zinc-300">{formatTime(shown)}</span>
+            <input
+              type="range"
+              min={0}
+              max={duration || 0}
+              step={1000}
+              value={shown}
+              disabled={!ready || !duration}
+              aria-label="Posición"
+              onChange={(e) => setSeeking(Number(e.target.value))}
+              onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+              onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+              className="h-1 min-w-0 flex-1 cursor-pointer accent-emerald-500"
+              style={{ backgroundSize: `${pct}% 100%` }}
+            />
+            <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">{formatTime(duration)}</span>
+            <button
+              onClick={() => setExpanded((v) => !v)}
+              aria-label={expanded ? 'Salir de pantalla completa' : 'Pantalla completa'}
+              className="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
+            >
+              {expanded ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+            </button>
+          </div>
         </div>
       </div>
 
