@@ -20,34 +20,14 @@ export type WorkerOut =
   | { type: 'error'; message: string }
 
 const CHUNK = 8 * 1024 * 1024
-/** Reintentos por trozo ante errores temporales (503, 502, 429, red). */
-const ATTEMPTS = 4
-
-/** Pide un trozo; reintenta con espera creciente si el servidor falla de forma temporal. */
+/** Pide un trozo una sola vez. Sin reintentos: cada intento cuenta como tráfico frente al límite del hoster. */
 async function fetchChunk(url: string, from: number, to: number): Promise<Uint8Array> {
-  let lastError = 'Error desconocido'
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
-    try {
-      const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } })
-      if (res.status === 206) {
-        const buf = new Uint8Array(await res.arrayBuffer())
-        if (buf.byteLength === to - from + 1) return buf
-        lastError = 'Trozo incompleto'
-      } else if (res.status === 200) {
-        // El servidor ignora el rango: no se puede trocear, no tiene sentido reintentar
-        throw new Error('El servidor no admite descargas por trozos')
-      } else {
-        lastError = `El servidor respondió ${res.status}`
-        // Solo los errores temporales se reintentan
-        if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError)
-      }
-    } catch (e) {
-      if (e instanceof Error && e.message.startsWith('El servidor no admite')) throw e
-      lastError = e instanceof Error ? e.message : String(e)
-    }
-    if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 1500 * attempt))
-  }
-  throw new Error(`${lastError} (tras ${ATTEMPTS} intentos)`)
+  const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } })
+  // 206 = trozo correcto. Un 200 significaría que el servidor ignora el rango (no se puede trocear)
+  if (res.status !== 206) throw new Error(`El servidor respondió ${res.status} en lugar de 206`)
+  const buf = new Uint8Array(await res.arrayBuffer())
+  if (buf.byteLength !== to - from + 1) throw new Error('Trozo incompleto')
+  return buf
 }
 
 async function run({ name, url, size }: StartMessage) {
