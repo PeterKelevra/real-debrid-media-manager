@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, Copy, Download, ExternalLink, Library, Play, Trash2, Tv, Zap } from 'lucide-react'
+import { ArrowLeft, Ban, Copy, Download, ExternalLink, Play, Trash2, Tv, Zap } from 'lucide-react'
 import { rd, magnetFromHash, RdError, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
 import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type Player } from '../store/settings'
@@ -203,12 +203,6 @@ function PlayRemote() {
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
             <ExternalActions url={u.download} subUrl={chosenSubUrl} />
-            <Link
-              to={`/torrent/${info.id}`}
-              className="flex items-center gap-2 text-sm text-zinc-400"
-            >
-              <Library className="size-4" /> Ver detalle del torrent
-            </Link>
           </>
         )}
       </div>
