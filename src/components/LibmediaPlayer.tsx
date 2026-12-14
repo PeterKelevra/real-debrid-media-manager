@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AVPlayer, { Events } from '@libmedia/avplayer'
-import { Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { Maximize, Minimize, Pause, Play } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
 import { Spinner } from './ui'
@@ -329,9 +329,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
               onClick={() => skip('left')}
               disabled={!ready}
               aria-label="Retroceder 10 segundos"
-              className="pointer-events-auto flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
+              className="pointer-events-auto flex h-12 min-w-16 items-center justify-center rounded-full bg-black/40 px-4 text-base font-semibold text-white disabled:opacity-40"
             >
-              <RotateCcw className="size-6" />
+              −10
             </button>
             <button
               onClick={togglePlay}
@@ -345,9 +345,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
               onClick={() => skip('right')}
               disabled={!ready}
               aria-label="Avanzar 10 segundos"
-              className="pointer-events-auto flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
+              className="pointer-events-auto flex h-12 min-w-16 items-center justify-center rounded-full bg-black/40 px-4 text-base font-semibold text-white disabled:opacity-40"
             >
-              <RotateCw className="size-6" />
+              +10
             </button>
           </div>
 
