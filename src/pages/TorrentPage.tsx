@@ -168,23 +168,25 @@ export default function TorrentPage() {
             </div>
           </div>
         ) : null}
-        <div className="mt-4 flex gap-2">
-          {castEnabled && info.status === 'downloaded' ? (
+        {castEnabled && info.status === 'downloaded' ? (
+          <div className="mt-4 flex gap-2">
             <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast()}>
               <Cast className="size-4" /> {castRecord ? 'Reenviar a DMM Cast' : 'Enviar a DMM Cast'}
             </Button>
-          ) : null}
-          {castRecord && castEnabled && info.status === 'downloaded' ? (
-            <a
-              href={castOpenUrl(castRecord)}
-              className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
-            >
-              Abrir en Stremio
-            </a>
-          ) : null}
+            {castRecord ? (
+              <a
+                href={castOpenUrl(castRecord)}
+                className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
+              >
+                Abrir en Stremio
+              </a>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="mt-2 flex">
           <Button
             loading={reinsert.isPending}
-            className={castEnabled && info.status === 'downloaded' ? 'shrink-0' : 'flex-1'}
+            className="flex-1"
             title="Vuelve a añadirlo con los mismos archivos y borra este"
             onClick={() =>
               reinsert.mutate(
