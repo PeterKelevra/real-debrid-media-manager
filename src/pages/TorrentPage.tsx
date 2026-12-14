@@ -481,7 +481,7 @@ export function FileSheet({
             </ActionLink>
           ) : null}
           <ActionLink href={u.download} download icon={<Download className="size-5" />}>
-            Descargar al teléfono
+            Descargar archivo
           </ActionLink>
           <SheetAction
             icon={<Copy className="size-5" />}
