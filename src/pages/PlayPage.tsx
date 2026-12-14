@@ -132,8 +132,13 @@ function PlayRemote() {
   // Si este archivo está guardado para ver sin conexión, se reproduce la copia local
   const localKey = info && target ? `${info.hash.toLowerCase()}|${target.file.id}` : ''
   const hasLocal = useSettings.getState().offline[localKey]
-
-  if (hasLocal) return <OfflinePlayer id={localKey} />
+  const localFile = useQuery({
+    queryKey: ['offline-file', localKey],
+    queryFn: () => offlineFile(localKey),
+    enabled: !!hasLocal,
+    staleTime: Infinity,
+    gcTime: 0,
+  })
 
   return (
     <>
@@ -173,15 +178,22 @@ function PlayRemote() {
           <Step text="Generando enlace…" />
         ) : (
           <>
-            <VideoPlayer
-              direct={u.download}
-              filename={u.filename}
-              hls={hls}
-              hlsLoading={!!u.streamable && transcode.isPending}
-              subsId={subsId}
-              resumeKey={`${u.filename}|${u.filesize}`}
-              onSubChange={setChosenSubUrl}
-            />
+            {hasLocal && localFile.data ? (
+              // Copia guardada en el dispositivo: se reproduce sin conexión; el resto de la pantalla no cambia
+              <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
+                <LibmediaPlayer src={localFile.data} ext={extOf(u.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={localKey} />
+              </Suspense>
+            ) : (
+              <VideoPlayer
+                direct={u.download}
+                filename={u.filename}
+                hls={hls}
+                hlsLoading={!!u.streamable && transcode.isPending}
+                subsId={subsId}
+                resumeKey={`${u.filename}|${u.filesize}`}
+                onSubChange={setChosenSubUrl}
+              />
+            )}
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
