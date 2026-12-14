@@ -28,8 +28,8 @@ export function CastSection({ toggle }: { toggle: React.ReactNode }) {
 
       {castEnabled ? (
         <>
-          <Button className="w-full" loading={sync.isPending} onClick={() => sync.mutate()}>
-            <RefreshCw className="size-4" /> Sincronizar con DMM
+          <Button className="w-full" disabled={sync.isPending} onClick={() => sync.mutate()}>
+            <RefreshCw className={`size-4 ${sync.isPending ? 'animate-spin' : ''}`} /> Sincronizar con DMM
           </Button>
           <Link
             to="/cast"
