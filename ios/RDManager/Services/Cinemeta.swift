@@ -53,6 +53,7 @@ struct MetaVideo: Decodable, Hashable {
     let episode: Int
     let title: String?
     let name: String?
+    let released: String?
 }
 
 struct MetaDetail: Decodable {

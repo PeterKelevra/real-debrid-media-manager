@@ -25,7 +25,9 @@ enum CatalogGenres {
 
 /// Explorar: cabecera con filtros (Listado, Género/Año, restablecer) y buscador, como la web.
 struct ExplorarView: View {
-    @State private var type: MediaType = .movie
+    /// Tipo compartido con Biblioteca (como settings.mediaType en la web)
+    @AppStorage("mediaType") private var typeRaw = MediaType.movie.rawValue
+    private var type: MediaType { MediaType(rawValue: typeRaw) ?? .movie }
     @State private var catalog: CatalogID = .top
     @State private var genre: String?
     @State private var input = ""
@@ -210,13 +212,13 @@ struct ExplorarView: View {
     private func reset() {
         input = ""
         text = ""
-        type = .movie
+        typeRaw = MediaType.movie.rawValue
         catalog = .top
         genre = nil
     }
 
     private func changeType(_ next: MediaType) {
-        type = next
+        typeRaw = next.rawValue
         if let g = genre, catalog != .year, !CatalogGenres.genres(for: next).contains(g) { genre = nil }
     }
 

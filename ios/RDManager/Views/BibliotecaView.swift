@@ -15,6 +15,8 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 /// Destino al pulsar una carátula o una fila: un torrent entero o un archivo concreto de una colección.
 enum LibraryRoute: Hashable {
     case torrent(RDTorrent)
+    /// Ficha del título (series: lista de todos sus episodios de Cinemeta)
+    case title(MetaPreview)
     case file(name: String, link: String, imdbId: String, type: MediaType)
 }
 
@@ -30,7 +32,8 @@ struct BibliotecaView: View {
     @ObservedObject private var index = LibraryIndex.shared
     @ObservedObject private var offline = OfflineStore.shared
     @ObservedObject private var cast = CastStore.shared
-    @AppStorage("libraryMediaType") private var typeRaw = MediaType.movie.rawValue
+    /// Tipo compartido con Explorar (como settings.mediaType en la web)
+    @AppStorage("mediaType") private var typeRaw = MediaType.movie.rawValue
     @AppStorage("libraryQuery") private var query = ""
     @AppStorage("librarySort") private var sortRaw = LibrarySort.name.rawValue
     @State private var torrents: [RDTorrent] = []
@@ -58,7 +61,9 @@ struct BibliotecaView: View {
         var all: [Entry] = []
         for t in torrents {
             if let m = index.identified[t.hash.lowercased()] {
-                all.append(Entry(id: "t:\(t.id)", meta: m, route: .torrent(t), torrent: t, fileId: nil))
+                // Una serie abre su ficha con todos los episodios; una película abre su torrent
+                let route: LibraryRoute = m.type == .series ? .title(m) : .torrent(t)
+                all.append(Entry(id: "t:\(t.id)", meta: m, route: route, torrent: t, fileId: nil))
             }
         }
         for (key, m) in index.fileIdentified {
@@ -137,7 +142,8 @@ struct BibliotecaView: View {
                                     PosterCard(meta: e.meta,
                                                offline: offlineDone(e.torrent.hash),
                                                downloading: downloadPercent(e.torrent.hash),
-                                               casted: castedHashes.contains(e.torrent.hash.lowercased()))
+                                               casted: isCasted(e),
+                                               onEdit: { assigning = AssignTarget(torrent: e.torrent, fileId: e.fileId) })
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
@@ -190,6 +196,8 @@ struct BibliotecaView: View {
                 switch route {
                 case .torrent(let t):
                     TorrentDetailView(torrent: t, meta: index.identified[t.hash.lowercased()])
+                case .title(let m):
+                    TitleView(meta: m)
                 case .file(let name, let link, let imdbId, let type):
                     PlayFileView(title: name, link: link, imdbId: imdbId, mediaType: type)
                 }
@@ -245,6 +253,13 @@ struct BibliotecaView: View {
     /// Torrents enviados a DMM Cast (hash en minúsculas)
     private var castedHashes: Set<String> { Set(cast.records.map { $0.hash.lowercased() }) }
 
+    /// Series con algún episodio enviado a Cast (puede venir de otro torrent distinto al de la tarjeta)
+    private var castedImdbIds: Set<String> { Set(cast.records.map { $0.imdbId }) }
+
+    private func isCasted(_ e: Entry) -> Bool {
+        castedHashes.contains(e.torrent.hash.lowercased()) || (e.meta.type == .series && castedImdbIds.contains(e.meta.id))
+    }
+
     private func offlineDone(_ hash: String) -> Bool {
         let prefix = hash.lowercased() + "|"
         return offline.items.contains { $0.key.hasPrefix(prefix) }
@@ -284,12 +299,14 @@ struct BibliotecaView: View {
     }
 }
 
-/// Carátula de la biblioteca, con insignias de descarga sin conexión y de DMM Cast.
+/// Carátula de la biblioteca: insignia de DMM Cast arriba, lápiz para editar la identificación abajo a la
+/// derecha, y a la derecha de año y valoración, el estado de descarga sin conexión.
 struct PosterCard: View {
     let meta: MetaPreview
     var offline: Bool = false
     var downloading: Int?
     var casted: Bool = false
+    var onEdit: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -304,28 +321,35 @@ struct PosterCard: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if let downloading {
-                        Text("\(downloading)%")
-                            .font(.caption2.bold())
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(Theme.accent.opacity(0.9), in: Capsule())
-                            .padding(6)
-                    } else if offline {
-                        Image(systemName: "internaldrive.fill")
-                            .font(.caption)
-                            .padding(5)
-                            .background(.black.opacity(0.6), in: Circle())
-                            .padding(6)
+                    if let onEdit {
+                        Button(action: onEdit) {
+                            Image(systemName: "pencil")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(width: 28, height: 28)
+                                .background(.black.opacity(0.6), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(6)
+                        .accessibilityLabel("Editar título")
                     }
                 }
-            Text(meta.name).font(.caption).lineLimit(2)
             HStack(spacing: 4) {
                 if let year = meta.releaseInfo { Text(year) }
                 if let rating = meta.imdbRating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon) }
+                Spacer(minLength: 0)
+                if let downloading {
+                    Text("\(downloading)%")
+                        .foregroundStyle(Theme.accent)
+                } else if offline {
+                    Image(systemName: "internaldrive.fill")
+                        .foregroundStyle(Theme.accent)
+                        .accessibilityLabel("Disponible sin conexión")
+                }
             }
             .font(.caption2)
             .foregroundStyle(Theme.textSecondary)
+            Text(meta.name).font(.caption).lineLimit(2)
         }
     }
 }

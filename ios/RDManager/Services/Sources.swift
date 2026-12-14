@@ -4,6 +4,8 @@ import Foundation
 struct TorrentResult: Identifiable, Hashable {
     let hash: String
     let title: String
+    /// Nombre del archivo dentro del torrent (para episodios de un pack)
+    let filename: String?
     let quality: String
     let qualityRank: Int
     let seeders: Int
@@ -24,10 +26,11 @@ enum Sources {
     static let mediafusion = "https://mediafusion.elfhosted.com"
     private static let mediafusionIdKey = "mediafusion.id"
 
-    static func fetchAll(imdbId: String, token: String) async throws -> [TorrentResult] {
-        async let t = stream(base: "\(torrentio)/realdebrid=\(token)", id: imdbId)
-        async let p = stream(base: "\(peerflix)/realdebrid=\(token)", id: imdbId)
-        async let m = mediafusionStreams(id: imdbId)
+    /// `id` es tt123 (película) o tt123:temporada:episodio (episodio de serie).
+    static func fetchAll(type: MediaType, id: String, token: String) async throws -> [TorrentResult] {
+        async let t = stream(base: "\(torrentio)/realdebrid=\(token)", type: type, id: id)
+        async let p = stream(base: "\(peerflix)/realdebrid=\(token)", type: type, id: id)
+        async let m = mediafusionStreams(type: type, id: id)
         let results = await [t, p, m]
 
         var byHash: [String: TorrentResult] = [:]
@@ -51,16 +54,16 @@ enum Sources {
     }
 
     /// Un addon concreto. Si falla, devuelve lista vacía: las demás fuentes siguen funcionando.
-    private static func stream(base: String, id: String) async -> [TorrentResult] {
-        guard let url = URL(string: "\(base)/stream/movie/\(id).json"),
+    private static func stream(base: String, type: MediaType, id: String) async -> [TorrentResult] {
+        guard let url = URL(string: "\(base)/stream/\(type.rawValue)/\(id).json"),
               let (data, response) = try? await URLSession.shared.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return parse(data)
     }
 
-    private static func mediafusionStreams(id: String) async -> [TorrentResult] {
+    private static func mediafusionStreams(type: MediaType, id: String) async -> [TorrentResult] {
         guard let configId = try? await mediafusionId(),
-              let url = URL(string: "\(mediafusion)/\(configId)/stream/movie/\(id).json"),
+              let url = URL(string: "\(mediafusion)/\(configId)/stream/\(type.rawValue)/\(id).json"),
               let (data, response) = try? await URLSession.shared.data(from: url),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return parse(data)
@@ -113,6 +116,7 @@ enum Sources {
             out.append(TorrentResult(
                 hash: hash,
                 title: titleLines.isEmpty ? (s.behaviorHints?.filename ?? hash) : titleLines.joined(separator: " · "),
+                filename: s.behaviorHints?.filename,
                 quality: quality,
                 qualityRank: rank,
                 seeders: Int(firstMatch(#"👤\s*(\d+)"#, in: meta) ?? "") ?? 0,

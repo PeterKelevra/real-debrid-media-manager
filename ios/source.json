@@ -3,7 +3,7 @@
   "identifier": "com.pedropena.rdmanager.source",
   "subtitle": "Real-Debrid, biblioteca y reproductor",
   "description": "Source de SideStore para instalar y actualizar RD Media Manager.",
-  "iconURL": "https://raw.githubusercontent.com/PeterKelevra/real-debrid-media-manager/main/ios/RDManager/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "iconURL": "https://raw.githubusercontent.com/PeterKelevra/real-debrid-media-manager/main/ios/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
   "website": "https://github.com/PeterKelevra/real-debrid-media-manager",
   "tintColor": "10B981",
   "apps": [
@@ -13,10 +13,19 @@
       "developerName": "Pedro Peña",
       "subtitle": "Real-Debrid, biblioteca y reproductor",
       "localizedDescription": "Cliente personal de Real-Debrid: biblioteca, fuentes, descargas sin conexión y DMM Cast.",
-      "iconURL": "https://raw.githubusercontent.com/PeterKelevra/real-debrid-media-manager/main/ios/RDManager/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "iconURL": "https://raw.githubusercontent.com/PeterKelevra/real-debrid-media-manager/main/ios/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
       "tintColor": "10B981",
       "category": "entertainment",
       "versions": [
+        {
+          "version": "1.1",
+          "buildVersion": "110",
+          "date": "2026-12-14",
+          "localizedDescription": "Descargas en segundo plano con pausa y reanudar, ficha de series con episodios de tu biblioteca, reproductor con subtítulos y pantalla completa, filtros y acciones de torrents en Explorar, asociación por archivo y marca de Cast en series",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.1/RDManager-1.1.ipa",
+          "size": 19724257,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "1.0",
           "buildVersion": "106",

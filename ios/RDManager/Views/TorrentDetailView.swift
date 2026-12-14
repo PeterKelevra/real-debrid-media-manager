@@ -157,37 +157,10 @@ struct TorrentDetailView: View {
                 .ignoresSafeArea(edges: .top)
         }
         .sheet(item: $shareItem) { ShareSheet(items: [$0.url]) }
-        .confirmationDialog(fileMenu?.name ?? "", isPresented: Binding(get: { fileMenu != nil }, set: { if !$0 { fileMenu = nil } }), titleVisibility: .visible) {
-            if let m = fileMenu {
-                Button("Ver aquí") {
-                    playTarget = PlayTarget(name: m.name, link: m.link)
-                }
-                if offline.saved(m.key) == nil, offline.download(m.key) == nil {
-                    Button("Guardar para ver sin conexión") {
-                        Task { await offline.start(key: m.key, title: m.name, link: m.link) }
-                    }
-                }
-                Button("Copiar enlace") {
-                    Task {
-                        guard let url = await downloadURL(m.link) else { return }
-                        UIPasteboard.general.string = url.absoluteString
-                        notice = "Enlace copiado"
-                    }
-                }
-                Button("Compartir enlace") {
-                    Task {
-                        guard let url = await downloadURL(m.link) else { return }
-                        shareItem = ShareItem(url: url)
-                    }
-                }
-                Button("Descargar archivo") {
-                    Task {
-                        guard let url = await downloadURL(m.link) else { return }
-                        openURL(url)
-                    }
-                }
-            }
-            Button("Cancelar", role: .cancel) {}
+        .sheet(item: $fileMenu) { m in
+            fileOptionsSheet(m)
+                .presentationDetents([.height(380)])
+                .presentationDragIndicator(.visible)
         }
         .alert("ID de IMDb", isPresented: $askImdb) {
             TextField("tt1234567", text: $imdbInput)
@@ -343,7 +316,7 @@ struct TorrentDetailView: View {
         let folder = f.path.split(separator: "/").dropLast().dropFirst().joined(separator: "/")
         let checked = selection?.contains(f.id) ?? false
 
-        HStack(spacing: 4) {
+        ZStack(alignment: .trailing) {
             Button {
                 if selection != nil {
                     toggle(f.id)
@@ -360,7 +333,9 @@ struct TorrentDetailView: View {
                             .foregroundStyle(link != nil ? Theme.accent : Theme.textSecondary)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(name.wrapFriendly).lineLimit(2)
+                        Text(name.wrapFriendly)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 4) {
                             Text(ByteCountFormatter.string(fromByteCount: f.bytes, countStyle: .file))
                             if offline.saved(key) != nil {
@@ -385,6 +360,7 @@ struct TorrentDetailView: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .padding(.trailing, selection == nil && link != nil ? 40 : 0)
             }
             .buttonStyle(.plain)
 
@@ -393,16 +369,83 @@ struct TorrentDetailView: View {
                 Button {
                     fileMenu = FileMenu(name: name, link: link, key: key)
                 } label: {
-                    Image(systemName: "ellipsis.vertical")
-                        .font(.body)
+                    Image(systemName: "ellipsis")
+                        .font(.body.weight(.semibold))
+                        .rotationEffect(.degrees(90))
                         .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 36, height: 44)
+                        .frame(width: 40, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
         .opacity(selection == nil && f.selected == 0 ? 0.4 : 1)
+    }
+
+    /// Hoja de opciones que sale desde abajo, como en la web.
+    private func fileOptionsSheet(_ m: FileMenu) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(m.name.wrapFriendly)
+                .font(.headline)
+                .lineLimit(2)
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+            Divider()
+            optionRow("play.fill", "Ver") {
+                playTarget = PlayTarget(name: m.name, link: m.link)
+            }
+            if offline.saved(m.key) == nil, offline.download(m.key) == nil {
+                optionRow("arrow.down.circle", "Guardar para ver sin conexión") {
+                    Task { await offline.start(key: m.key, title: m.name, link: m.link) }
+                }
+            }
+            optionRow("doc.on.doc", "Copiar enlace") {
+                Task {
+                    guard let url = await downloadURL(m.link) else { return }
+                    UIPasteboard.general.string = url.absoluteString
+                    notice = "Enlace copiado"
+                }
+            }
+            optionRow("square.and.arrow.up", "Compartir enlace") {
+                Task {
+                    guard let url = await downloadURL(m.link) else { return }
+                    shareItem = ShareItem(url: url)
+                }
+            }
+            optionRow("arrow.down.to.line", "Descargar archivo") {
+                Task {
+                    guard let url = await downloadURL(m.link) else { return }
+                    openURL(url)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.bottom, 16)
+    }
+
+    /// Una opción de la hoja: icono, texto y, al pulsarla, la hoja se cierra antes de ejecutarla.
+    private func optionRow(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button {
+            fileMenu = nil
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                action()
+            }
+        } label: {
+            HStack(spacing: 14) {
+                Image(systemName: icon)
+                    .frame(width: 24)
+                    .foregroundStyle(Theme.textSecondary)
+                Text(title)
+                Spacer()
+            }
+            .font(.body)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     /// Desbloquea el enlace de un archivo para copiarlo, compartirlo o descargarlo.

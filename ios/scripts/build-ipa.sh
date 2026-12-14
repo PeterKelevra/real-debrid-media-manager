@@ -9,14 +9,14 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"          # .../ios
 REPO_ROOT="$(git -C "$ROOT" rev-parse --show-toplevel)"
 NOTES="${1:-Nueva versión}"
-PROJECT="$ROOT/RDManager"
+PROJECT="$ROOT"
 OUT="$ROOT/build"
 
 REMOTE="$(git -C "$REPO_ROOT" remote get-url origin)"
 REPO="$(echo "$REMOTE" | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')"
 VERSION="$(sed -nE 's/.*MARKETING_VERSION: "?([^"]+)"?.*/\1/p' "$PROJECT/project.yml" | head -1)"
 BUILD="$(git -C "$REPO_ROOT" rev-list --count HEAD)"
-ICON_PATH="ios/RDManager/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+ICON_PATH="ios/RDManager/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
 ICON_URL="https://raw.githubusercontent.com/$REPO/main/$ICON_PATH"
 DOWNLOAD_URL="https://github.com/$REPO/releases/download/v$VERSION/RDManager-$VERSION.ipa"
 

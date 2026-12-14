@@ -9,6 +9,8 @@ struct OfflineItem: Codable, Identifiable, Hashable {
     let ext: String
     let size: Int64
     let createdAt: Date
+    /// Enlace de Real-Debrid de origen, para poder reintentar la descarga
+    let link: String?
 
     var localURL: URL { OfflineStore.directory.appendingPathComponent("\(id).\(ext)") }
 }
@@ -17,8 +19,11 @@ struct RunningDownload: Identifiable {
     let id: String
     let key: String
     let title: String
+    let link: String?
     var progress: Double
     var error: String?
+    /// Pausada por el usuario (se puede reanudar con los datos guardados por iOS)
+    var paused: Bool = false
 }
 
 /// Descargas para ver sin conexión. Usan una sesión de fondo de iOS: siguen aunque la app se cierre,
@@ -34,6 +39,8 @@ final class OfflineStore: ObservableObject {
 
     /// Descargas en curso (persistidas: sobreviven al cierre de la app)
     private var pending: [String: OfflineItem] = [:]
+    /// Datos que iOS devuelve al pausar una descarga, para reanudarla donde se quedó
+    private var resumeData: [String: Data] = [:]
     private let session: URLSession
 
     nonisolated static var directory: URL {
@@ -59,7 +66,7 @@ final class OfflineStore: ObservableObject {
         session = URLSession(configuration: config, delegate: DownloadDelegate(), delegateQueue: nil)
         running = pending.values
             .sorted { $0.createdAt > $1.createdAt }
-            .map { RunningDownload(id: $0.id, key: $0.key, title: $0.title, progress: 0, error: nil) }
+            .map { RunningDownload(id: $0.id, key: $0.key, title: $0.title, link: $0.link, progress: 0, error: nil) }
         reconnect()
     }
 
@@ -71,7 +78,7 @@ final class OfflineStore: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 for id in self.pending.keys where !alive.contains(id) {
-                    self.fail(id, "La descarga se interrumpió")
+                    self.interrupt(id)
                 }
             }
         }
@@ -82,13 +89,13 @@ final class OfflineStore: ObservableObject {
 
     func start(key: String, title: String, link: String) async {
         let tempId = UUID().uuidString
-        running.append(RunningDownload(id: tempId, key: key, title: title, progress: 0, error: nil))
+        running.append(RunningDownload(id: tempId, key: key, title: title, link: link, progress: 0, error: nil))
         do {
             let u = try await RealDebridAPI.shared.unrestrict(link: link)
             guard let url = URL(string: u.download) else { throw URLError(.badURL) }
             let ext = (u.filename as NSString).pathExtension.lowercased()
             let item = OfflineItem(id: tempId, key: key, title: title, ext: ext.isEmpty ? "mkv" : ext,
-                                   size: u.filesize, createdAt: Date())
+                                   size: u.filesize, createdAt: Date(), link: link)
             pending[tempId] = item
             savePending()
             let task = session.downloadTask(with: url)
@@ -100,7 +107,11 @@ final class OfflineStore: ObservableObject {
     }
 
     func updateProgress(_ id: String, _ fraction: Double) {
-        if let i = running.firstIndex(where: { $0.id == id }) { running[i].progress = fraction }
+        // Si llega progreso, la descarga sigue viva: se quita cualquier marca de interrumpida
+        if let i = running.firstIndex(where: { $0.id == id }) {
+            running[i].progress = fraction
+            running[i].error = nil
+        }
     }
 
     func completed(_ id: String) {
@@ -117,14 +128,68 @@ final class OfflineStore: ObservableObject {
         if let i = running.firstIndex(where: { $0.id == id }) {
             running[i].error = message
         } else if let p = pending.values.first(where: { $0.id == id }) {
-            running.append(RunningDownload(id: id, key: p.key, title: p.title, progress: 0, error: message))
+            running.append(RunningDownload(id: id, key: p.key, title: p.title, link: p.link, progress: 0, error: message))
         }
+    }
+
+    /// Pausa una descarga: la tarea queda suspendida y conserva lo ya descargado.
+    func pause(_ id: String) {
+        session.getAllTasks { tasks in
+            guard let task = tasks.first(where: { $0.taskDescription?.hasPrefix(id + "|") == true }) else { return }
+            task.suspend()
+            Task { @MainActor in OfflineStore.shared.setPaused(id, true) }
+        }
+    }
+
+    /// Reanuda una descarga pausada desde donde se quedó. Si la tarea ya no existe, usa los datos guardados
+    /// y, si tampoco hay, empieza de nuevo.
+    func resume(_ id: String) async {
+        let existing: URLSessionTask? = await withCheckedContinuation { cont in
+            session.getAllTasks { tasks in
+                cont.resume(returning: tasks.first { $0.taskDescription?.hasPrefix(id + "|") == true })
+            }
+        }
+        if let existing {
+            existing.resume()
+            setPaused(id, false)
+            return
+        }
+        guard let item = pending[id] else { return }
+        guard let data = resumeData.removeValue(forKey: id) else {
+            await retry(id)
+            return
+        }
+        let task = session.downloadTask(withResumeData: data)
+        task.taskDescription = "\(id)|\(item.ext)"
+        task.resume()
+        setPaused(id, false)
+    }
+
+    private func setPaused(_ id: String, _ paused: Bool) {
+        if let i = running.firstIndex(where: { $0.id == id }) { running[i].paused = paused }
+    }
+
+    /// Marca una descarga como interrumpida sin quitarla (puede seguir viva en el sistema).
+    private func interrupt(_ id: String) {
+        if let i = running.firstIndex(where: { $0.id == id }) {
+            running[i].error = "La descarga se interrumpió"
+        } else if let p = pending[id] {
+            running.append(RunningDownload(id: id, key: p.key, title: p.title, link: p.link, progress: 0, error: "La descarga se interrumpió"))
+        }
+    }
+
+    /// Vuelve a intentar una descarga que falló o se interrumpió (empieza desde el principio).
+    func retry(_ id: String) async {
+        guard let r = running.first(where: { $0.id == id }), let link = r.link else { return }
+        dismiss(id)
+        await start(key: r.key, title: r.title, link: link)
     }
 
     /// Quita una descarga de la lista; si sigue en curso, también se cancela.
     func dismiss(_ id: String) {
         running.removeAll { $0.id == id }
         pending[id] = nil
+        resumeData[id] = nil
         savePending()
         session.getAllTasks { tasks in
             for t in tasks where t.taskDescription?.hasPrefix(id) == true { t.cancel() }

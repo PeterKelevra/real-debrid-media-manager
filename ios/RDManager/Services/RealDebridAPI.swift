@@ -82,11 +82,17 @@ actor RealDebridAPI {
     }
 
     /// Añade un torrent por hash y selecciona sus vídeos (como addAndSelect de la web).
-    func addAndSelect(hash: String, name: String) async throws -> String {
+    /// Con `onlyFilename` solo se selecciona ese archivo (un episodio de un pack).
+    func addAndSelect(hash: String, name: String, onlyFilename: String? = nil) async throws -> String {
         let id = try await addMagnet(hash: hash, name: name)
         for _ in 0..<40 {
             let info = try await torrentInfo(id: id)
             if info.status == "waiting_files_selection" {
+                if let onlyFilename {
+                    let only = info.files.filter { ($0.path as NSString).lastPathComponent == onlyFilename }.map(\.id)
+                    try await selectFiles(id: id, files: only.isEmpty ? info.files.map(\.id) : only)
+                    break
+                }
                 let videos = info.files.filter { isVideoPath($0.path) }.map(\.id)
                 try await selectFiles(id: id, files: videos.isEmpty ? info.files.map(\.id) : videos)
                 break
