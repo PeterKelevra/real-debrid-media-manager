@@ -20,6 +20,35 @@ export type WorkerOut =
   | { type: 'error'; message: string }
 
 const CHUNK = 8 * 1024 * 1024
+/** Reintentos por trozo ante errores temporales (503, 502, 429, red). */
+const ATTEMPTS = 4
+
+/** Pide un trozo; reintenta con espera creciente si el servidor falla de forma temporal. */
+async function fetchChunk(url: string, from: number, to: number): Promise<Uint8Array> {
+  let lastError = 'Error desconocido'
+  for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } })
+      if (res.status === 206) {
+        const buf = new Uint8Array(await res.arrayBuffer())
+        if (buf.byteLength === to - from + 1) return buf
+        lastError = 'Trozo incompleto'
+      } else if (res.status === 200) {
+        // El servidor ignora el rango: no se puede trocear, no tiene sentido reintentar
+        throw new Error('El servidor no admite descargas por trozos')
+      } else {
+        lastError = `El servidor respondió ${res.status}`
+        // Solo los errores temporales se reintentan
+        if (![429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError)
+      }
+    } catch (e) {
+      if (e instanceof Error && e.message.startsWith('El servidor no admite')) throw e
+      lastError = e instanceof Error ? e.message : String(e)
+    }
+    if (attempt < ATTEMPTS) await new Promise((r) => setTimeout(r, 1500 * attempt))
+  }
+  throw new Error(`${lastError} (tras ${ATTEMPTS} intentos)`)
+}
 
 async function run({ name, url, size }: StartMessage) {
   const root = await navigator.storage.getDirectory()
@@ -31,11 +60,7 @@ async function run({ name, url, size }: StartMessage) {
     let pos = 0
     while (pos < size) {
       const end = Math.min(pos + CHUNK, size) - 1
-      const res = await fetch(url, { headers: { Range: `bytes=${pos}-${end}` } })
-      // 206 = trozo correcto. Un 200 significaría que el servidor ignora el rango (no se puede trocear)
-      if (res.status !== 206) throw new Error(`El servidor respondió ${res.status} en lugar de 206`)
-      const buf = new Uint8Array(await res.arrayBuffer())
-      if (buf.byteLength !== end - pos + 1) throw new Error('Trozo incompleto')
+      const buf = await fetchChunk(url, pos, end)
       // write() puede escribir menos bytes de los pedidos: se repite hasta completar el trozo
       let written = 0
       while (written < buf.byteLength) {
