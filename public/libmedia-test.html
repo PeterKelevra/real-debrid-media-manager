@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prueba de audio libmedia</title></head>
+<body style="background:#111;color:#eee;font:16px -apple-system,sans-serif;padding:16px;margin:0">
+<p style="margin:0 0 8px">Prueba de audio con libmedia (audio de referencia en MP3). Pulsa Reproducir.</p>
+<button id="play" style="font-size:20px;padding:14px 20px;margin:8px 0">Reproducir</button>
+<button id="tone" style="font-size:20px;padding:14px 20px;margin:8px 0">Tono de prueba</button>
+<pre id="log" style="white-space:pre-wrap;font-size:13px"></pre>
+<script type="module">
+import AVPlayer, { Events } from 'https://cdn.jsdelivr.net/npm/@libmedia/avplayer@1.4.0/dist/esm/avplayer.js'
+const log = (m) => { document.getElementById('log').textContent += m + '\n' }
+const SRC = 'https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3'
+const box = document.createElement('div'); box.style.cssText = 'width:100%;height:60px;background:#000'
+document.body.insertBefore(box, document.getElementById('play'))
+const p = new AVPlayer({ container: box, enableAudioWorklet: false, enableWebCodecs: false })
+p.on(Events.ERROR, (e) => log('ERROR ' + e.message))
+p.load(SRC, { ext: 'mp3' }).then(() => log('cargado, duración=' + p.getDuration())).catch((e) => log('LOAD FAILED ' + e.message))
+document.getElementById('play').addEventListener('click', async () => {
+  if (!AVPlayer.audioContext) AVPlayer.startAudioPipeline().catch((e) => log('pipeline ' + e.message))
+  AVPlayer.audioContext?.resume().catch(() => {})
+  try { await p.play(); log('play ok, estado=' + p.getStatus()) } catch (e) { log('play ' + e.message) }
+  try {
+    const an = AVPlayer.audioContext.createAnalyser(); an.fftSize = 2048
+    p.getAudioOutputNode().connect(an)
+    const buf = new Float32Array(an.fftSize); let n = 0
+    const t = setInterval(() => {
+      an.getFloatTimeDomainData(buf)
+      let s = 0; for (const v of buf) s += v * v
+      log('nivel rms=' + Math.sqrt(s / buf.length).toExponential(2))
+      if (++n >= 4) clearInterval(t)
+    }, 700)
+  } catch (e) { log('medidor ' + e.message) }
+})
+document.getElementById('tone').addEventListener('click', () => {
+  const Ctx = window.AudioContext || window.webkitAudioContext
+  const c = AVPlayer.audioContext || new Ctx()
+  c.resume().catch(() => {})
+  const o = c.createOscillator(), g = c.createGain()
+  o.frequency.value = 660; g.gain.value = 0.3
+  o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 1.2)
+  log('tono de prueba')
+})
+</script></body></html>
