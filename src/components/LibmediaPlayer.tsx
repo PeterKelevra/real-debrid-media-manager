@@ -92,6 +92,10 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   const [started, setStarted] = useState(false)
   // Punto donde se dejó el archivo: se salta en cuanto empieza la reproducción
   const pendingStart = useRef(0)
+  // Retardo de los subtítulos en ms (+ los retrasa, − los adelanta). Se mantiene al cambiar de pista.
+  const [subDelay, setSubDelay] = useState(0)
+  const subDelayRef = useRef(0)
+  subDelayRef.current = subDelay
   // null = automático (el primer subtítulo de búsqueda del idioma recordado)
   const [choice, setChoice] = useState<Choice | null>(null)
 
@@ -116,6 +120,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     setChoice(null)
     setStarted(false)
     pendingStart.current = 0
+    setSubDelay(0)
     const run = queue.then(() => {
       if (disposed) return
       extStreams.current = {}
@@ -244,6 +249,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
       }
       if (cancelled) return
       p.setSubtitleEnable(true)
+      p.setSubtitleDelay(subDelayRef.current)
       // libmedia no puede cambiar de pista si aún no tiene ninguna activa (antes de reproducir),
       // y al reproducir activa la suya por defecto. Se reintenta hasta que quede la elegida.
       const apply = () => {
@@ -270,6 +276,13 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   }, [ready, effective])
 
   // Recuerda la pista elegida (clave e idioma) para el siguiente archivo
+  // Ajusta el retardo de los subtítulos en pasos de 0,1 s
+  function nudgeDelay(step: number) {
+    const next = subDelay + step
+    setSubDelay(next)
+    playerRef.current?.setSubtitleDelay(next)
+  }
+
   function onChoose(v: Choice) {
     setChoice(v)
     if (v === 'none') return onMemo('none', '')
@@ -426,6 +439,14 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           }`}
         >
           {hasSubs ? (
+            <div className="pointer-events-auto m-2 flex items-center gap-2 self-end">
+              {effective !== 'none' ? (
+                <div className="flex items-center gap-1 rounded-full bg-black/40 px-1 text-xs text-white">
+                  <button onClick={() => nudgeDelay(-100)} aria-label="Adelantar subtítulos 0,1 segundos" className="size-7 rounded-full active:bg-white/20">−</button>
+                  <span className="min-w-12 text-center tabular-nums">{(subDelay / 1000).toFixed(1)} s</span>
+                  <button onClick={() => nudgeDelay(100)} aria-label="Retrasar subtítulos 0,1 segundos" className="size-7 rounded-full active:bg-white/20">+</button>
+                </div>
+              ) : null}
             <label
               title={chosenLabel}
               className="pointer-events-auto relative m-2 flex size-10 items-center justify-center self-end rounded-full bg-black/40"
@@ -459,6 +480,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
               ) : null}
               </select>
             </label>
+            </div>
           ) : null}
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
             <button
