@@ -1,8 +1,6 @@
 /// <reference lib="webworker" />
 /**
- * Escribe un archivo en OPFS (almacenamiento privado del navegador) por trozos:
- *  - 'start': lo descarga de un enlace con peticiones de rango.
- *  - 'import': lo copia desde un File elegido por el usuario (p. ej. desde Archivos).
+ * Descarga un archivo a OPFS (almacenamiento privado del navegador) en trozos de rango.
  * Se escribe con createSyncAccessHandle, que solo funciona dentro de un worker.
  */
 
@@ -16,45 +14,12 @@ export interface StartMessage {
   size: number
 }
 
-export interface ImportMessage {
-  type: 'import'
-  name: string
-  file: File
-}
-
-export type WorkerIn = StartMessage | ImportMessage
-
 export type WorkerOut =
   | { type: 'progress'; received: number }
   | { type: 'done' }
   | { type: 'error'; message: string }
 
 const CHUNK = 8 * 1024 * 1024
-
-function post(m: WorkerOut) {
-  self.postMessage(m)
-}
-
-/** Abre (y vacía) el fichero de OPFS con el nombre dado. */
-async function openFile(name: string) {
-  const root = await navigator.storage.getDirectory()
-  const dir = await root.getDirectoryHandle('offline', { create: true })
-  const fh = await dir.getFileHandle(name, { create: true })
-  const ah = await fh.createSyncAccessHandle()
-  ah.truncate(0)
-  return ah
-}
-
-/** Escribe un trozo completo en la posición indicada (write puede escribir menos bytes). */
-function writeAll(ah: FileSystemSyncAccessHandle, buf: Uint8Array, at: number) {
-  let written = 0
-  while (written < buf.byteLength) {
-    const n = ah.write(buf.subarray(written), { at: at + written })
-    if (n <= 0) throw new Error('Escritura incompleta en disco')
-    written += n
-  }
-}
-
 /** Pide un trozo una sola vez. Sin reintentos: cada intento cuenta como tráfico frente al límite del hoster. */
 async function fetchChunk(url: string, from: number, to: number): Promise<Uint8Array> {
   const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } })
@@ -65,60 +30,46 @@ async function fetchChunk(url: string, from: number, to: number): Promise<Uint8A
   return buf
 }
 
-async function runStart({ name, url, size }: StartMessage) {
-  const ah = await openFile(name)
+async function run({ name, url, size }: StartMessage) {
+  const root = await navigator.storage.getDirectory()
+  const dir = await root.getDirectoryHandle('offline', { create: true })
+  const fh = await dir.getFileHandle(name, { create: true })
+  const ah = await fh.createSyncAccessHandle()
   try {
+    ah.truncate(0)
     let pos = 0
     while (pos < size) {
       const end = Math.min(pos + CHUNK, size) - 1
       const buf = await fetchChunk(url, pos, end)
-      writeAll(ah, buf, pos)
+      // write() puede escribir menos bytes de los pedidos: se repite hasta completar el trozo
+      let written = 0
+      while (written < buf.byteLength) {
+        const n = ah.write(buf.subarray(written), { at: pos + written })
+        if (n <= 0) throw new Error('Escritura incompleta en disco')
+        written += n
+      }
       pos += buf.byteLength
       post({ type: 'progress', received: pos })
     }
-    finish(ah, size)
-  } catch (e) {
-    fail(ah, e)
-  }
-}
-
-async function runImport({ name, file }: ImportMessage) {
-  const size = file.size
-  const ah = await openFile(name)
-  try {
-    let pos = 0
-    while (pos < size) {
-      const end = Math.min(pos + CHUNK, size)
-      const buf = new Uint8Array(await file.slice(pos, end).arrayBuffer())
-      writeAll(ah, buf, pos)
-      pos += buf.byteLength
-      post({ type: 'progress', received: pos })
-    }
-    finish(ah, size)
-  } catch (e) {
-    fail(ah, e)
-  }
-}
-
-/** Comprueba el tamaño final y cierra el fichero. */
-function finish(ah: FileSystemSyncAccessHandle, size: number) {
-  ah.flush()
-  if (ah.getSize() !== size) throw new Error(`Tamaño incorrecto en disco (${ah.getSize()} de ${size})`)
-  ah.close()
-  post({ type: 'done' })
-}
-
-function fail(ah: FileSystemSyncAccessHandle, e: unknown) {
-  try {
+    ah.flush()
+    // Comprobación final: el archivo en disco debe tener exactamente el tamaño esperado
+    if (ah.getSize() !== size) throw new Error(`Tamaño incorrecto en disco (${ah.getSize()} de ${size})`)
     ah.close()
-  } catch {
-    /* ya cerrado */
+    post({ type: 'done' })
+  } catch (e) {
+    try {
+      ah.close()
+    } catch {
+      /* ya cerrado */
+    }
+    post({ type: 'error', message: e instanceof Error ? e.message : String(e) })
   }
-  post({ type: 'error', message: e instanceof Error ? e.message : String(e) })
 }
 
-self.onmessage = (e: MessageEvent<WorkerIn>) => {
-  const m = e.data
-  if (m.type === 'start') void runStart(m)
-  else if (m.type === 'import') void runImport(m)
+function post(m: WorkerOut) {
+  self.postMessage(m)
+}
+
+self.onmessage = (e: MessageEvent<StartMessage>) => {
+  if (e.data.type === 'start') void run(e.data)
 }
