@@ -22,6 +22,8 @@ function formatTime(ms: number): string {
 interface EmbeddedSub {
   id: number
   label: string
+  /** Idioma de la pista (código del archivo, p. ej. spa), para recordarlo. */
+  lang: string
 }
 
 interface Props {
@@ -79,6 +81,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     setLoading(true)
     setStage('Iniciando libmedia…')
     setEmbedded([])
+    // Cada archivo empieza con la selección automática por idioma (los ids son de cada archivo)
+    setChoice(null)
     const run = queue.then(() => {
       if (disposed) return
       extStreams.current = {}
@@ -108,7 +112,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
               .map((s, i) => {
                 const md = (s.metadata ?? {}) as Record<string, unknown>
                 const parts = [md.language, md.title].filter((x): x is string => typeof x === 'string' && !!x && x !== 'und')
-                return { id: s.id, label: parts.join(' · ') || `Pista ${i + 1}` }
+                const lang = typeof md.language === 'string' && md.language !== 'und' ? md.language : ''
+                return { id: s.id, label: parts.join(' · ') || `Pista ${i + 1}`, lang }
               }),
           )
           setStage('Listo')
@@ -132,12 +137,16 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     }
   }, [src, ext])
 
-  // Elección efectiva: la del usuario, o el primer subtítulo de búsqueda del idioma recordado
-  const effective: Choice =
-    choice ?? (() => {
-      const opt = subs.find((o) => o.lang === lang)
-      return opt ? `ext:${opt.id}` : 'none'
-    })()
+  // Elección efectiva: la del usuario o, si no la hay, la pista del idioma recordado
+  // (primero las del archivo, luego las de búsqueda). Antes de estar listo no se elige nada.
+  const auto: Choice = (() => {
+    if (!ready || !lang) return 'none'
+    const emb = embedded.find((e) => e.lang === lang)
+    if (emb) return `emb:${emb.id}`
+    const opt = subs.find((o) => o.lang === lang)
+    return opt ? `ext:${opt.id}` : 'none'
+  })()
+  const effective: Choice = choice ?? auto
 
   useEffect(() => {
     onSubChange?.(effective.startsWith('ext:') ? subs.find((o) => `ext:${o.id}` === effective)?.url : undefined)
@@ -187,9 +196,14 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, effective])
 
+  // Recuerda el idioma de la elección (vacío = sin subtítulos) para el siguiente archivo
   function onChoose(v: Choice) {
     setChoice(v)
-    if (v.startsWith('ext:')) {
+    if (v === 'none') onLang('')
+    else if (v.startsWith('emb:')) {
+      const e = embedded.find((x) => `emb:${x.id}` === v)
+      onLang(e?.lang ?? '')
+    } else {
       const opt = subs.find((o) => `ext:${o.id}` === v)
       if (opt) onLang(opt.lang)
     }
