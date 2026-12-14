@@ -40,6 +40,7 @@ export default function App() {
             <Route path="account" element={<AccountPage />} />
             <Route path="cast" element={<CastPage />} />
             <Route path="play" element={<PlayPage />} />
+            <Route path="play/:hash/:file" element={<PlayPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

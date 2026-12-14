@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, Copy, Download, ExternalLink, Play, Trash2, Tv, Zap } from 'lucide-react'
 import { rd, magnetFromHash, RdError, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
@@ -24,9 +24,19 @@ const EXTERNAL: { id: Player; label: string }[] = [
  *  /play?hash=…&name=…&f=archivo.mkv   desde un resultado de búsqueda
  *  /play?id=TORRENTID&file=3            desde la biblioteca
  */
+/** Parámetros de la pantalla: los de la query y, si existen, los de la ruta /play/:hash/:file. */
+function useLaunchParams(): URLSearchParams {
+  const [params] = useSearchParams()
+  const { hash, file } = useParams()
+  const merged = new URLSearchParams(params)
+  if (hash) merged.set('hash', hash)
+  if (file) merged.set('file', file)
+  return merged
+}
+
 /** /play?offline=clave: reproduce una descarga guardada en el dispositivo; si no, el flujo remoto. */
 export default function PlayPage() {
-  const [params] = useSearchParams()
+  const params = useLaunchParams()
   const offline = useSettings((s) => s.offline)
   const offlineKey = params.get('offline')
   // Si el archivo ya está guardado, se reproduce la copia sin consultar Real-Debrid
@@ -74,7 +84,7 @@ function OfflinePlayer({ id }: { id: string }) {
 }
 
 function PlayRemote() {
-  const [params] = useSearchParams()
+  const params = useLaunchParams()
   // Subtítulo de búsqueda elegido en el reproductor (para pasarlo a los reproductores externos)
   const [chosenSubUrl, setChosenSubUrl] = useState<string | undefined>()
   const hash = params.get('hash')?.toLowerCase() ?? ''
