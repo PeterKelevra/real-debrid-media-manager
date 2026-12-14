@@ -6,7 +6,7 @@ import LoginPage from './pages/LoginPage'
 import BibliotecaPage from './pages/BibliotecaPage'
 import FuentesPage from './pages/FuentesPage'
 import TorrentPage from './pages/TorrentPage'
-import SearchPage from './pages/SearchPage'
+import DescargasPage from './pages/DescargasPage'
 import TitlePage from './pages/TitlePage'
 import AccountPage from './pages/AccountPage'
 import PlayPage from './pages/PlayPage'
@@ -33,7 +33,7 @@ export default function App() {
             <Route path="torrent/:id" element={<TorrentPage />} />
             <Route path="explore" element={<ExploreEntry />} />
             <Route path="explore/:type/:catalog" element={<ExplorePage />} />
-            <Route path="search" element={<SearchPage />} />
+            <Route path="descargas" element={<DescargasPage />} />
             <Route path="title/:type/:id" element={<TitlePage />} />
             <Route path="fuentes" element={<FuentesPage />} />
             <Route path="downloads" element={<Navigate to="/fuentes?tab=descargas" replace />} />
