@@ -42,7 +42,7 @@ struct RDDownloadsView: View {
         List {
             ForEach(items) { d in
                 NavigationLink {
-                    PlayFileView(title: d.filename, directURL: URL(string: d.download))
+                    PlayFileView(title: d.filename, directURL: URL(string: d.download), progressKey: "dl|\(d.id)")
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(d.filename.wrapFriendly).lineLimit(2)

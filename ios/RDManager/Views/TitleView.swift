@@ -32,6 +32,8 @@ struct PlayTarget: Identifiable {
     let link: String
     /// Id para buscar subtítulos (tt123 o tt123:temporada:episodio)
     var subtitleId: String? = nil
+    /// Clave estable del archivo (para retomar la posición)
+    var progressKey: String? = nil
 }
 
 /// Ficha de un título como la web: fondo difuminado, carátula, descripción, temporadas y episodios (series),
@@ -186,7 +188,8 @@ struct TitleView: View {
         }
         .fullScreenCover(item: $playTarget) { t in
             NavigationStack {
-                PlayFileView(title: t.name, link: t.link, imdbId: t.subtitleId ?? meta.id, mediaType: meta.type)
+                PlayFileView(title: t.name, link: t.link, imdbId: t.subtitleId ?? meta.id, mediaType: meta.type,
+                             progressKey: t.progressKey)
             }
         }
     }
@@ -279,18 +282,21 @@ struct TitleView: View {
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(Theme.textSecondary)
                                         .frame(width: 28)
-                                    VStack(alignment: .leading, spacing: 2) {
+                                    VStack(alignment: .leading, spacing: 4) {
                                         Text(e.name ?? e.title ?? "Episodio \(e.episode)").lineLimit(2)
-                                        if let released = e.released, let date = Self.dateFormatter.date(from: released) {
-                                            Text(date.formatted(date: .abbreviated, time: .omitted))
-                                                .font(.caption)
-                                                .foregroundStyle(Theme.textSecondary)
+                                        // La marca de Cast va a la derecha de la fecha (o sola si no hay fecha)
+                                        HStack(spacing: 8) {
+                                            if let released = e.released, let date = Self.dateFormatter.date(from: released) {
+                                                Text(date.formatted(date: .abbreviated, time: .omitted))
+                                                    .font(.caption)
+                                                    .foregroundStyle(Theme.textSecondary)
+                                            }
+                                            if isCasted(e.episode) {
+                                                CastBadgeView()
+                                            }
                                         }
                                     }
                                     Spacer()
-                                    if isCasted(e.episode) {
-                                        CastBadgeView()
-                                    }
                                 }
                                 .padding(.vertical, 10)
                                 .contentShape(Rectangle())
@@ -315,7 +321,8 @@ struct TitleView: View {
     /// Botón de reproducir un episodio que está en tu Real-Debrid.
     private func playButton(_ ref: LibraryEpisodeRef, episode episodeNumber: Int, label: Bool = false) -> some View {
         Button {
-            playTarget = PlayTarget(name: ref.name, link: ref.link, subtitleId: "\(meta.id):\(season ?? 0):\(episodeNumber)")
+            playTarget = PlayTarget(name: ref.name, link: ref.link, subtitleId: "\(meta.id):\(season ?? 0):\(episodeNumber)",
+                                    progressKey: ref.progressKey)
         } label: {
             if label {
                 Label("Reproducir", systemImage: "play.fill")
@@ -659,7 +666,8 @@ struct TitleView: View {
             guard let file = pickFile(info, filename: r.filename), let link = info.linkByFile[file.id] else {
                 throw TitleError(message: "No se encontró el vídeo en este torrent.")
             }
-            playTarget = PlayTarget(name: (file.path as NSString).lastPathComponent, link: link)
+            playTarget = PlayTarget(name: (file.path as NSString).lastPathComponent, link: link,
+                                    progressKey: "\(info.hash.lowercased())|\(file.id)")
             return nil
         }
     }

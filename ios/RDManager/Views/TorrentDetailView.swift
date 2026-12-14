@@ -44,6 +44,7 @@ struct TorrentDetailView: View {
         let id = UUID()
         let name: String
         let link: String
+        var progressKey: String? = nil
     }
 
     var body: some View {
@@ -192,7 +193,8 @@ struct TorrentDetailView: View {
         }
         .fullScreenCover(item: $playTarget) { t in
             NavigationStack {
-                PlayFileView(title: t.name, link: t.link, imdbId: meta?.id, mediaType: meta?.type ?? .movie)
+                PlayFileView(title: t.name, link: t.link, imdbId: meta?.id, mediaType: meta?.type ?? .movie,
+                             progressKey: t.progressKey)
             }
         }
         .task {
@@ -321,7 +323,7 @@ struct TorrentDetailView: View {
                 if selection != nil {
                     toggle(f.id)
                 } else if let link {
-                    playTarget = PlayTarget(name: name, link: link)
+                    playTarget = PlayTarget(name: name, link: link, progressKey: key)
                 }
             } label: {
                 HStack(spacing: 12) {
@@ -393,7 +395,7 @@ struct TorrentDetailView: View {
                 .padding(.bottom, 12)
             Divider()
             optionRow("play.fill", "Ver") {
-                playTarget = PlayTarget(name: m.name, link: m.link)
+                playTarget = PlayTarget(name: m.name, link: m.link, progressKey: m.key)
             }
             if offline.saved(m.key) == nil, offline.download(m.key) == nil {
                 optionRow("arrow.down.circle", "Guardar para ver sin conexión") {

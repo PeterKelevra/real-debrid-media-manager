@@ -10,6 +10,8 @@ struct PlayFileView: View {
     /// Id de IMDb del título, para buscar subtítulos en OpenSubtitles (como en la web)
     var imdbId: String? = nil
     var mediaType: MediaType = .movie
+    /// Clave estable del archivo, para guardar y retomar la posición
+    var progressKey: String? = nil
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var player = PlayerController()
@@ -160,6 +162,44 @@ struct PlayFileView: View {
     private var subtitleSheet: some View {
         NavigationStack {
             List {
+                Section("Audio") {
+                    if player.audioNames.isEmpty {
+                        Text("Sin pistas de audio").foregroundStyle(Theme.textSecondary)
+                    }
+                    ForEach(Array(zip(player.audioIndexes, player.audioNames)), id: \.0) { index, name in
+                        Button {
+                            player.selectAudio(index)
+                        } label: {
+                            row(name, selected: player.activeAudio == index)
+                        }
+                    }
+                }
+                Section {
+                    HStack {
+                        Button {
+                            player.adjustSubtitleDelay(by: -0.5)
+                        } label: {
+                            Label("Adelantar", systemImage: "minus.circle")
+                        }
+                        Spacer()
+                        Text(String(format: "%+.1f s", player.subtitleDelay))
+                            .font(.body.monospacedDigit())
+                        Spacer()
+                        Button {
+                            player.adjustSubtitleDelay(by: 0.5)
+                        } label: {
+                            Label("Retrasar", systemImage: "plus.circle")
+                        }
+                    }
+                    .buttonStyle(.borderless)
+                    if player.subtitleDelay != 0 {
+                        Button("Restablecer sincronía") {
+                            player.resetSubtitleDelay()
+                        }
+                    }
+                } header: {
+                    Text("Sincronía de subtítulos")
+                }
                 Section("En el vídeo") {
                     Button {
                         player.selectSubtitle(-1)
@@ -188,7 +228,7 @@ struct PlayFileView: View {
                         Button {
                             Task { await addExternal(option) }
                         } label: {
-                            row(option.label, selected: false)
+                            row(option.label, selected: player.externalSubtitle == option.url.absoluteString)
                         }
                     }
                 }
@@ -254,7 +294,7 @@ struct PlayFileView: View {
         showSubtitles = false
         do {
             let file = try await Subtitles.download(option.url)
-            player.addSubtitle(file)
+            player.addSubtitle(file, source: option.url.absoluteString, label: option.label)
         } catch {
             errorText = "No se pudo cargar el subtítulo"
         }
@@ -283,7 +323,12 @@ struct PlayFileView: View {
             return
         }
         if let url {
-            player.load(url)
+            player.load(url, progressKey: progressKey)
+            // Volver a cargar el subtítulo de OpenSubtitles que se eligió para este archivo
+            if let external = player.takePendingExternalSubtitle(), let u = URL(string: external),
+               let file = try? await Subtitles.download(u) {
+                player.addSubtitle(file, source: external, label: player.pendingExternalLabel)
+            }
             scheduleHide()
         }
     }

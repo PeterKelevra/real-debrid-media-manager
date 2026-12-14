@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.2",
+          "buildVersion": "112",
+          "date": "2026-12-14",
+          "localizedDescription": "Posición y audio/subtítulos recordados por archivo, retraso de subtítulos, nombre de OpenSubtitles en los subtítulos externos, marca de Cast en episodios, reproducción de episodios desde tu biblioteca",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.2/RDManager-1.2.ipa",
+          "size": 19747224,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.1",
           "buildVersion": "110",
           "date": "2026-12-14",

@@ -17,7 +17,7 @@ enum LibraryRoute: Hashable {
     case torrent(RDTorrent)
     /// Ficha del título (series: lista de todos sus episodios de Cinemeta)
     case title(MetaPreview)
-    case file(name: String, link: String, imdbId: String, type: MediaType)
+    case file(name: String, link: String, imdbId: String, type: MediaType, progressKey: String)
 }
 
 /// Torrent (y archivo, si es una colección) que se está asociando a mano.
@@ -74,7 +74,7 @@ struct BibliotecaView: View {
                   let f = info.files.first(where: { $0.id == fileId }),
                   let link = info.linkByFile[fileId] else { continue }
             let name = (f.path as NSString).lastPathComponent
-            all.append(Entry(id: "f:\(key)", meta: m, route: .file(name: name, link: link, imdbId: m.id, type: m.type), torrent: t, fileId: fileId))
+            all.append(Entry(id: "f:\(key)", meta: m, route: .file(name: name, link: link, imdbId: m.id, type: m.type, progressKey: "\(parts[0])|\(fileId)"), torrent: t, fileId: fileId))
         }
         var seen = Set<String>()
         var out: [Entry] = []
@@ -198,8 +198,8 @@ struct BibliotecaView: View {
                     TorrentDetailView(torrent: t, meta: index.identified[t.hash.lowercased()])
                 case .title(let m):
                     TitleView(meta: m)
-                case .file(let name, let link, let imdbId, let type):
-                    PlayFileView(title: name, link: link, imdbId: imdbId, mediaType: type)
+                case .file(let name, let link, let imdbId, let type, let progressKey):
+                    PlayFileView(title: name, link: link, imdbId: imdbId, mediaType: type, progressKey: progressKey)
                 }
             }
             .sheet(item: $assigning, onDismiss: { Task { await loadInfos() } }) { target in

@@ -110,7 +110,7 @@ struct DescargasView: View {
             }
         case .saved(let item):
             NavigationLink {
-                PlayFileView(title: item.title, directURL: item.localURL)
+                PlayFileView(title: item.title, directURL: item.localURL, progressKey: "offline|\(item.id)")
             } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.title.wrapFriendly).lineLimit(2)

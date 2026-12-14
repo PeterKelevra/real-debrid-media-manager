@@ -4,6 +4,8 @@ import Foundation
 struct LibraryEpisodeRef {
     let name: String
     let link: String
+    /// Clave estable del archivo ("hash|fileId"), para retomar la posición
+    let progressKey: String
 }
 
 /// Busca los episodios de una serie en tus torrents: un torrent por episodio o un pack con todos los capítulos.
@@ -39,7 +41,8 @@ enum SeriesLibrary {
                 guard let ep = parse(f.path), let link = info.linkByFile[f.id] else { continue }
                 let key = "\(ep.season):\(ep.episode)"
                 if out[key] == nil {
-                    out[key] = LibraryEpisodeRef(name: (f.path as NSString).lastPathComponent, link: link)
+                    out[key] = LibraryEpisodeRef(name: (f.path as NSString).lastPathComponent, link: link,
+                                                 progressKey: "\(hash)|\(f.id)")
                 }
             }
             // Torrent de un solo episodio enviado a Cast sin SxxExx en el nombre: se usa la clave del envío
@@ -47,7 +50,8 @@ enum SeriesLibrary {
                let link = info.linkByFile[videos[0].id] {
                 let parts = keys[0].split(separator: ":")
                 if parts.count == 3, let s = Int(parts[1]), let e = Int(parts[2]), out["\(s):\(e)"] == nil {
-                    out["\(s):\(e)"] = LibraryEpisodeRef(name: (videos[0].path as NSString).lastPathComponent, link: link)
+                    out["\(s):\(e)"] = LibraryEpisodeRef(name: (videos[0].path as NSString).lastPathComponent, link: link,
+                                                          progressKey: "\(hash)|\(videos[0].id)")
                 }
             }
         }
