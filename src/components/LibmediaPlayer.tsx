@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AVPlayer, { Events } from '@libmedia/avplayer'
-import { Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { Captions, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
 import { Spinner } from './ui'
@@ -374,7 +374,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           }`}
         >
           {hasSubs ? (
-            <div className="pointer-events-auto flex justify-end p-2">
+            <label className="pointer-events-auto flex items-center justify-end gap-1.5 self-end p-2 text-white">
+              <Captions className="size-5 shrink-0 drop-shadow" aria-hidden />
             <select
               value={effective}
               onChange={(e) => onChoose(e.target.value)}
@@ -401,7 +402,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
                 </optgroup>
               ) : null}
             </select>
-            </div>
+            </label>
           ) : null}
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
             <button
