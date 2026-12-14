@@ -83,7 +83,9 @@ export default function DescargasPage() {
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm text-zinc-100">{d.title}</p>
-                  <p className="mt-0.5 text-xs text-zinc-500">{formatBytes(d.size)}</p>
+                  <p className="mt-0.5 truncate text-[11px] text-zinc-500">
+                    {d.filename} · {formatBytes(d.size)}
+                  </p>
                 </div>
             </SwipeRow>
         ))}
