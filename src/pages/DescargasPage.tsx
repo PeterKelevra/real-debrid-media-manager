@@ -1,7 +1,8 @@
 import { useNavigate } from 'react-router'
-import { Download, Loader2, AlertCircle } from 'lucide-react'
+import { Download, Loader2, AlertCircle, Trash2, X } from 'lucide-react'
 import { SwipeRow } from '../components/SwipeRow'
-import { EmptyState, ProgressBar, TopBar } from '../components/ui'
+import { EmptyState, ProgressBar, Sheet, SheetAction, TopBar } from '../components/ui'
+import { useState } from 'react'
 import { cancelOfflineDownload, removeOffline, useOfflineProgress } from '../offline/store'
 import { useSettings } from '../store/settings'
 import { formatBytes } from '../lib/utils'
@@ -10,6 +11,20 @@ import { toast } from '../store/toast'
 /** Descargas para ver sin conexión: en curso y ya guardadas. Deslizar una fila la borra. */
 export default function DescargasPage() {
   const navigate = useNavigate()
+  // Borrar pide confirmación: el swipe solo abre la pregunta y la fila vuelve a su sitio
+  const [toRemove, setToRemove] = useState<{ key: string; title: string; running: boolean } | null>(null)
+  const confirmRemove = async () => {
+    if (!toRemove) return
+    const { key, running } = toRemove
+    setToRemove(null)
+    try {
+      if (running) await cancelOfflineDownload(key)
+      else await removeOffline(key)
+      toast.success(running ? 'Descarga cancelada' : 'Descarga borrada')
+    } catch {
+      toast.error('No se pudo borrar')
+    }
+  }
   const offline = useSettings((s) => s.offline)
   const active = useOfflineProgress((s) => s.active)
   const done = Object.values(offline).sort((a, b) => b.createdAt - a.createdAt)
@@ -33,7 +48,10 @@ export default function DescargasPage() {
         {running.map(([key, d]) => {
           const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
           return (
-            <SwipeRow key={`run:${key}`} onOpen={() => undefined} onDelete={(back) => cancelOfflineDownload(key).catch(back)}>
+            <SwipeRow key={`run:${key}`} onOpen={() => undefined} onDelete={(back) => {
+                setToRemove({ key, title: d.title, running: true })
+                back()
+              }}>
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                   {d.error ? (
                     <AlertCircle className="size-5 shrink-0 text-red-400" />
@@ -67,14 +85,10 @@ export default function DescargasPage() {
                 const [hash, fileId] = d.key.split('|')
                 navigate(fileId ? `/play/${hash}/${fileId}` : `/play?offline=${encodeURIComponent(d.key)}`)
               }}
-              onDelete={(back) =>
-                removeOffline(d.key)
-                  .then(() => toast.success('Descarga borrada'))
-                  .catch(() => {
-                    toast.error('No se pudo borrar')
-                    back()
-                  })
-              }
+              onDelete={(back) => {
+                setToRemove({ key: d.key, title: d.title, running: false })
+                back()
+              }}
             >
                 {d.poster ? (
                   <img src={d.poster} alt="" className="aspect-[2/3] w-10 shrink-0 rounded-md object-cover" />
@@ -90,6 +104,16 @@ export default function DescargasPage() {
             </SwipeRow>
         ))}
       </ul>
+
+      <Sheet open={!!toRemove} onClose={() => setToRemove(null)} title={toRemove?.running ? '¿Cancelar la descarga?' : '¿Borrar la descarga?'}>
+        <p className="mb-2 text-sm break-words text-zinc-400">{toRemove?.title}</p>
+        <SheetAction danger icon={<Trash2 className="size-5" />} onClick={confirmRemove}>
+          {toRemove?.running ? 'Cancelar descarga' : 'Borrar del dispositivo'}
+        </SheetAction>
+        <SheetAction icon={<X className="size-5" />} onClick={() => setToRemove(null)}>
+          Volver
+        </SheetAction>
+      </Sheet>
     </>
   )
 }
