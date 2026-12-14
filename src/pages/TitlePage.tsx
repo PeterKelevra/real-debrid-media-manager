@@ -193,11 +193,13 @@ function EpisodeList({
               <span className="w-8 shrink-0 text-center text-sm font-semibold text-zinc-500">{e.episode}</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[15px]">{e.name ?? e.title ?? `Episodio ${e.episode}`}</p>
-                {e.released ? (
-                  <p className="text-xs text-zinc-500">{new Date(e.released).toLocaleDateString('es')}</p>
-                ) : null}
+                <div className="flex items-center gap-2">
+                  {e.released ? (
+                    <p className="text-xs text-zinc-500">{new Date(e.released).toLocaleDateString('es')}</p>
+                  ) : null}
+                  {casted(e.episode) ? <CastBadge /> : null}
+                </div>
               </div>
-              {casted(e.episode) ? <CastBadge /> : null}
             </button>
             {inLibrary(e.episode) ? (
               <button
