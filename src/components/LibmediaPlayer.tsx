@@ -162,6 +162,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
       return
     }
     let cancelled = false
+    let retry: ReturnType<typeof setInterval> | null = null
     ;(async () => {
       let streamId: number
       if (effective.startsWith('emb:')) {
@@ -184,13 +185,27 @@ export default function LibmediaPlayer({ src, ext, subs, lang, onLang, onSubChan
         }
       }
       if (cancelled) return
-      const before = p.getSelectedSubtitleStreamId()
-      // Si aún no hay ninguna pista activa, libmedia la elige al reproducir
-      if (before !== -1) await p.selectSubtitle(streamId)
       p.setSubtitleEnable(true)
+      // libmedia no puede cambiar de pista si aún no tiene ninguna activa (antes de reproducir),
+      // y al reproducir activa la suya por defecto. Se reintenta hasta que quede la elegida.
+      const apply = () => {
+        const cur = p.getSelectedSubtitleStreamId()
+        if (cur !== -1 && cur !== streamId) p.selectSubtitle(streamId).catch(() => {})
+        return p.getSelectedSubtitleStreamId() === streamId
+      }
+      if (!apply()) {
+        const started = Date.now()
+        retry = setInterval(() => {
+          if (apply() || Date.now() - started > 20_000) {
+            if (retry) clearInterval(retry)
+            retry = null
+          }
+        }, 300)
+      }
     })().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
     return () => {
       cancelled = true
+      if (retry) clearInterval(retry)
     }
     // effective ya depende de choice, lang y subs
     // eslint-disable-next-line react-hooks/exhaustive-deps
