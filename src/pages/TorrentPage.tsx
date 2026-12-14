@@ -367,7 +367,7 @@ function OfflineFileAction({ hash, fileId, u }: { hash: string; fileId: number; 
   }
   if (prog && !prog.error) {
     const pct = prog.size ? Math.round((prog.received / prog.size) * 100) : 0
-    return <p className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300"><Loader2 className="size-5 animate-spin" /> Descargando {pct}%</p>
+    return <p className="flex items-center justify-end gap-2 px-3 py-2 text-sm text-emerald-300"><span className="tabular-nums">{pct}%</span><Loader2 className="size-5 animate-spin" /></p>
   }
   return (
     <SheetAction
