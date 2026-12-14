@@ -18,15 +18,16 @@ import {
   Cast,
   EllipsisVertical,
   Loader2,
+  CheckCircle2,
 } from 'lucide-react'
-import { rd, magnetFromHash, type RdTorrentFile, type RdTorrentInfo } from '../api/realdebrid'
+import { rd, magnetFromHash, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type CastRecord } from '../store/settings'
 import { useCastTorrent } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
 import { imdbFromOriginalName } from '../api/catalog'
 import { CastBadge } from '../components/ui'
-import { offlinePrefix, startTorrentOffline } from '../offline/start'
+import { offlinePrefix, startFileOffline } from '../offline/start'
 import { useOfflineProgress } from '../offline/store'
 import { toast } from '../store/toast'
 import {
@@ -201,7 +202,6 @@ export default function TorrentPage() {
             <Share2 className="size-4" /> Compartir magnet
           </Button>
         </div>
-        <OfflineButton info={info} />
         <Button
           loading={reinsert.isPending}
           title="Vuelve a añadirlo con los mismos archivos y borra este"
@@ -327,6 +327,7 @@ export default function TorrentPage() {
         torrentId={info.id}
         originalName={info.original_filename}
         castRecord={castRecord}
+        hash={info.hash}
       />
 
       <ImdbPicker
@@ -355,37 +356,27 @@ function subsIdFromPick(imdbId: string, path: string): string {
   return m ? `${imdbId}:${Number(m[1])}:${Number(m[2])}` : imdbId
 }
 
-/** Descarga el vídeo de este torrent para verlo sin conexión (estado: disponible, en curso o botón). */
-function OfflineButton({ info }: { info: RdTorrentInfo }) {
-  const offline = useSettings((s) => s.offline)
-  const active = useOfflineProgress((s) => s.active)
-  const prefix = offlinePrefix(info.hash)
-  const doneKey = Object.keys(offline).find((k) => k.startsWith(prefix))
-  const runKey = Object.keys(active).find((k) => k.startsWith(prefix))
+/** Guardar un archivo para verlo sin conexión (estado: disponible, en curso o botón). */
+function OfflineFileAction({ hash, fileId, u }: { hash: string; fileId: number; u: { download: string; filename: string; filesize: number } }) {
+  const key = `${offlinePrefix(hash)}${fileId}`
+  const done = useSettings((s) => !!s.offline[key])
+  const prog = useOfflineProgress((s) => s.active[key])
   const [busy, setBusy] = useState(false)
-  if (doneKey) {
-    return (
-      <Button disabled>
-        <Download className="size-4" /> Disponible sin conexión
-      </Button>
-    )
+  if (done) {
+    return <p className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300"><CheckCircle2 className="size-5" /> Disponible sin conexión</p>
   }
-  if (runKey) {
-    const d = active[runKey]
-    const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
-    return (
-      <Button disabled>
-        <Loader2 className="size-4 animate-spin" /> Descargando {pct}%
-      </Button>
-    )
+  if (prog && !prog.error) {
+    const pct = prog.size ? Math.round((prog.received / prog.size) * 100) : 0
+    return <p className="flex items-center gap-2 px-3 py-2 text-sm text-emerald-300"><Loader2 className="size-5 animate-spin" /> Descargando {pct}%</p>
   }
   return (
-    <Button
+    <SheetAction
+      icon={<Download className="size-5" />}
       loading={busy}
       onClick={async () => {
         setBusy(true)
         try {
-          await startTorrentOffline(info)
+          await startFileOffline(hash, fileId, u)
           toast.success('Descarga iniciada')
         } catch (e) {
           toast.error(e instanceof Error ? e.message : 'No se pudo descargar')
@@ -394,8 +385,8 @@ function OfflineButton({ info }: { info: RdTorrentInfo }) {
         }
       }}
     >
-      <Download className="size-4" /> Guardar para ver sin conexión
-    </Button>
+      Guardar para ver sin conexión
+    </SheetAction>
   )
 }
 
@@ -405,6 +396,7 @@ export function FileSheet({
   torrentId,
   originalName,
   castRecord,
+  hash,
 }: {
   target: { file?: RdTorrentFile; link: string; title?: string } | null
   onClose: () => void
@@ -412,6 +404,8 @@ export function FileSheet({
   /** Nombre original del torrent (título y año), para encontrar el id de IMDb si no está guardado. */
   originalName?: string
   castRecord?: CastRecord
+  /** Hash del torrent (para la clave de las descargas sin conexión). */
+  hash?: string
 }) {
   const navigate = useNavigate()
   const player = useSettings((s) => s.player)
@@ -483,6 +477,7 @@ export function FileSheet({
           <ActionLink href={u.download} download icon={<Download className="size-5" />}>
             Descargar archivo
           </ActionLink>
+          {hash && target?.file ? <OfflineFileAction hash={hash} fileId={target.file.id} u={u} /> : null}
           <SheetAction
             icon={<Copy className="size-5" />}
             onClick={async () => {

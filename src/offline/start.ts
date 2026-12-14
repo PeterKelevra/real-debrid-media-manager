@@ -1,27 +1,28 @@
-import { rd, streamProxyUrl, type RdTorrentInfo } from '../api/realdebrid'
-import { pickPlayableFile, formatBytes } from '../lib/utils'
+import { streamProxyUrl } from '../api/realdebrid'
+import { formatBytes } from '../lib/utils'
 import { freeBytes, startOfflineDownload } from './store'
 
 /** Clave de una descarga: hash del torrent y archivo de vídeo elegido dentro de él. */
 export const offlinePrefix = (hash: string) => `${hash.toLowerCase()}|`
 
 /**
- * Descarga el vídeo de un torrent para verlo sin conexión.
- * Requiere que Real-Debrid ya lo tenga descargado. Lanza un Error con el motivo si no se puede.
+ * Guarda para ver sin conexión un archivo concreto de un torrent (cada episodio, por separado).
+ * El torrent tiene que estar descargado en Real-Debrid. El enlace `u` viene de rd.unrestrict.
  */
-export async function startTorrentOffline(info: RdTorrentInfo, title?: string, poster?: string) {
-  if (info.status !== 'downloaded') throw new Error('Real-Debrid todavía lo está descargando')
-  const target = pickPlayableFile(info)
-  if (!target) throw new Error('No hay un archivo de vídeo en este torrent')
-  const u = await rd.unrestrict(target.link)
+export async function startFileOffline(
+  hash: string,
+  fileId: number,
+  u: { download: string; filename: string; filesize: number },
+  poster?: string,
+) {
   const free = await freeBytes()
   if (free !== null && free < u.filesize) {
     throw new Error(`No hay espacio: hacen falta ${formatBytes(u.filesize)} y quedan ${formatBytes(free)}`)
   }
   startOfflineDownload({
-    key: `${offlinePrefix(info.hash)}${target.file.id}`,
+    key: `${offlinePrefix(hash)}${fileId}`,
     filename: u.filename,
-    title: title ?? u.filename,
+    title: u.filename,
     size: u.filesize,
     poster,
     url: streamProxyUrl(u.download),
