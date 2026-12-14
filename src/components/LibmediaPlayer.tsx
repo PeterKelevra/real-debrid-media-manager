@@ -383,7 +383,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
             <label className="pointer-events-auto flex items-center justify-end gap-1.5 self-end p-2 text-white">
               <Captions className="size-5 shrink-0 drop-shadow" aria-hidden />
             {/* El selector mide lo que el texto elegido (span invisible); el select va encima, sin aportar ancho */}
-            <div className="relative min-w-0 max-w-[60%]">
+            <div className="relative min-w-0 max-w-[75%]">
             <span aria-hidden className="invisible block rounded-lg px-2 py-1 text-xs whitespace-pre">
               {chosenLabel}
             </span>
