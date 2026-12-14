@@ -120,6 +120,8 @@ export default function BibliotecaPage() {
   const libraryMap = useSettings((st) => st.libraryMap)
   const castHistory = useSettings((st) => st.castHistory)
   const castedHashes = useMemo(() => new Set(castHistory.map((c) => c.hash)), [castHistory])
+  // Series con algún episodio enviado a Cast (puede venir de otro torrent)
+  const castedImdbIds = useMemo(() => new Set(castHistory.map((c) => c.imdbId)), [castHistory])
   // Torrents que tienen algún archivo descargado para ver sin conexión (clave = hash|archivo)
   const offline = useSettings((st) => st.offline)
   const offlineHashes = useMemo(() => new Set(Object.keys(offline).map((k) => k.split('|')[0])), [offline])
@@ -166,7 +168,15 @@ export default function BibliotecaPage() {
     const seen = new Map<string, Entry>()
     const all: Entry[] = [
       ...items.flatMap((it) =>
-        it.meta ? [{ key: `h:${it.torrent.id}`, meta: it.meta, link: `/torrent/${it.torrent.id}`, torrent: it.torrent }] : [],
+        // Una serie abre su ficha con todos sus episodios (también los de un pack); una película, su torrent
+        it.meta
+          ? [{
+              key: `h:${it.torrent.id}`,
+              meta: it.meta,
+              link: it.meta.type === 'series' ? `/title/series/${it.meta.id}` : `/torrent/${it.torrent.id}`,
+              torrent: it.torrent,
+            }]
+          : [],
       ),
       ...fileEntries,
     ]
@@ -309,7 +319,7 @@ export default function BibliotecaPage() {
                   <LibraryCard
                     entry={e}
                     onEdit={onEdit}
-                    casted={castedHashes.has(e.torrent.hash.toLowerCase())}
+                    casted={castedHashes.has(e.torrent.hash.toLowerCase()) || (e.meta.type === 'series' && castedImdbIds.has(e.meta.id))}
                     offline={offlineHashes.has(e.torrent.hash.toLowerCase())}
                     downloading={downloadingPct.get(e.torrent.hash.toLowerCase())}
                   />

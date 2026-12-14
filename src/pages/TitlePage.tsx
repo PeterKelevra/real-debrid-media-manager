@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Info, Zap, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X } from 'lucide-react'
+import { Star, Users, HardDrive, Plus, Info, Zap, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, EllipsisVertical } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
 import { type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
 import { useSettings, type StreamSort } from '../store/settings'
+import { useSeriesLibrary, type LibraryEpisode } from '../hooks/seriesLibrary'
 import { useCastHash } from '../hooks/cast'
 import { cn, isActiveStatus, STATUS_LABEL } from '../lib/utils'
 import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
@@ -27,6 +28,25 @@ export default function TitlePage() {
 
   const season = Number(params.get('s')) || seasons[0] || 1
   const episode = Number(params.get('e')) || 0
+  // Episodios que tienes en tu biblioteca (torrent por episodio o pack con todos los capítulos)
+  const libraryEpisodes = useSeriesLibrary(id)
+  const navigate = useNavigate()
+  const playEpisode = (ep: number, lib: LibraryEpisode) =>
+    navigate(`/play/${lib.hash}/${lib.fileId}?imdb=${encodeURIComponent(`${id}:${season}:${ep}`)}`)
+
+  // Episodios enviados a DMM Cast ("temporada:episodio") para marcarlos en la lista
+  const castHistory = useSettings((st) => st.castHistory)
+  const castedEpisodes = useMemo(() => {
+    const set = new Set<string>()
+    for (const c of castHistory) {
+      if (c.imdbId !== id) continue
+      for (const k of c.keys) {
+        const [, s2, e2] = k.split(':')
+        if (s2 && e2) set.add(`${Number(s2)}:${Number(e2)}`)
+      }
+    }
+    return set
+  }, [castHistory, id])
   const episodes = useMemo(
     () => (meta.data?.videos ?? []).filter((v) => v.season === season).sort((a, b) => a.episode - b.episode),
     [meta.data, season],
@@ -35,7 +55,9 @@ export default function TitlePage() {
   const streamId = type === 'movie' ? id : episode ? `${id}:${season}:${episode}` : null
   const m = meta.data
 
-  const setSE = (s: number, e = 0) => setParams(e ? { s: String(s), e: String(e) } : { s: String(s) }, { replace: true })
+  // Elegir episodio (o volver a la lista) añade una entrada al historial: el botón volver regresa a la lista de episodios
+  const setSE = (s: number, e = 0, push = false) =>
+    setParams(e ? { s: String(s), e: String(e) } : { s: String(s) }, { replace: !push })
 
   return (
     <>
@@ -98,10 +120,18 @@ export default function TitlePage() {
                   ep={episodes.find((e) => e.episode === episode)}
                   season={season}
                   episode={episode}
-                  onBack={() => setSE(season)}
+                  onBack={() => setSE(season, 0, true)}
+                  inLibrary={libraryEpisodes.get(`${season}:${episode}`)}
+                  onPlay={() => playEpisode(episode, libraryEpisodes.get(`${season}:${episode}`)!)}
                 />
               ) : (
-                <EpisodeList episodes={episodes} onPick={(e) => setSE(season, e)} />
+                <EpisodeList
+                  episodes={episodes}
+                  onPick={(e) => setSE(season, e, true)}
+                  casted={(e) => castedEpisodes.has(`${season}:${e}`)}
+                  inLibrary={(e) => libraryEpisodes.get(`${season}:${e}`)}
+                  onPlay={(e, lib) => playEpisode(e, lib)}
+                />
               )}
             </>
           ) : null}
@@ -133,7 +163,21 @@ function Description({ text }: { text: string }) {
   )
 }
 
-function EpisodeList({ episodes, onPick }: { episodes: MetaVideo[]; onPick: (ep: number) => void }) {
+function EpisodeList({
+  episodes,
+  onPick,
+  casted,
+  inLibrary,
+  onPlay,
+}: {
+  episodes: MetaVideo[]
+  onPick: (ep: number) => void
+  /** Episodio enviado a DMM Cast (según sus claves tt:temporada:episodio). */
+  casted: (ep: number) => boolean
+  /** Archivo del episodio en tu biblioteca, si lo tienes. */
+  inLibrary: (ep: number) => LibraryEpisode | undefined
+  onPlay: (ep: number, lib: LibraryEpisode) => void
+}) {
   if (!episodes.length) return <EmptyState icon={<ListVideo className="size-10" />} title="Sin episodios" />
   const now = Date.now()
   return (
@@ -141,10 +185,10 @@ function EpisodeList({ episodes, onPick }: { episodes: MetaVideo[]; onPick: (ep:
       {episodes.map((e) => {
         const future = e.released ? new Date(e.released).getTime() > now : false
         return (
-          <li key={e.id}>
+          <li key={e.id} className="flex items-center">
             <button
               onClick={() => onPick(e.episode)}
-              className={cn('flex w-full items-center gap-3 px-4 py-3 text-left active:bg-zinc-900', future && 'opacity-50')}
+              className={cn('flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left active:bg-zinc-900', future && 'opacity-50')}
             >
               <span className="w-8 shrink-0 text-center text-sm font-semibold text-zinc-500">{e.episode}</span>
               <div className="min-w-0 flex-1">
@@ -153,7 +197,17 @@ function EpisodeList({ episodes, onPick }: { episodes: MetaVideo[]; onPick: (ep:
                   <p className="text-xs text-zinc-500">{new Date(e.released).toLocaleDateString('es')}</p>
                 ) : null}
               </div>
+              {casted(e.episode) ? <CastBadge /> : null}
             </button>
+            {inLibrary(e.episode) ? (
+              <button
+                onClick={() => onPlay(e.episode, inLibrary(e.episode)!)}
+                aria-label="Reproducir"
+                className="mr-4 flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 active:bg-emerald-500/25"
+              >
+                <Play className="size-4" />
+              </button>
+            ) : null}
           </li>
         )
       })}
@@ -166,11 +220,15 @@ function EpisodeHeader({
   season,
   episode,
   onBack,
+  inLibrary,
+  onPlay,
 }: {
   ep?: MetaVideo
   season: number
   episode: number
   onBack: () => void
+  inLibrary?: LibraryEpisode
+  onPlay: () => void
 }) {
   return (
     <div className="mx-4 mb-1 flex items-center gap-3 rounded-2xl bg-zinc-900 p-3">
@@ -180,6 +238,11 @@ function EpisodeHeader({
         </p>
         <p className="truncate font-medium">{ep?.name ?? ep?.title ?? `Episodio ${episode}`}</p>
       </div>
+      {inLibrary ? (
+        <button onClick={onPlay} className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-2 text-sm font-medium text-zinc-950 active:bg-emerald-400">
+          <Play className="size-4" /> Reproducir
+        </button>
+      ) : null}
       <button onClick={onBack} className="rounded-lg bg-zinc-800 px-3 py-2 text-sm active:bg-zinc-700">
         Episodios
       </button>
@@ -358,13 +421,22 @@ function Streams({
             return (
               <li key={r.hash} className="rounded-2xl bg-zinc-900 p-3">
                 <div className="flex items-start gap-2">
-                  <button onClick={() => setPicked(r)} className="block min-w-0 flex-1 text-left">
+                  <div className="block min-w-0 flex-1 text-left">
                   <p
                     className="line-clamp-3 text-[13px] leading-snug break-words text-zinc-200"
                   >
                     {r.title}
                   </p>
-                  </button>
+                  </div>
+                  {isEpisode && r.filename ? (
+                    <button
+                      onClick={() => setPicked(r)}
+                      aria-label="Opciones del episodio"
+                      className="flex size-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 active:bg-zinc-800"
+                    >
+                      <EllipsisVertical className="size-4" />
+                    </button>
+                  ) : null}
                   {r.cachedHint || inLib ? (
                     <div className="flex shrink-0 items-start gap-1">
                       {r.cachedHint ? (
@@ -458,66 +530,30 @@ function Streams({
       )}
 
       <Sheet open={!!picked} onClose={() => setPicked(null)} title={<span className="line-clamp-2 break-words">{picked?.title}</span>}>
-        {picked ? (
+        {picked && isEpisode && picked.filename ? (
           <div className="pb-2">
-            <SheetAction
-              icon={<Play className="size-5" />}
-              hint={isEpisode && picked.filename ? `Reproduce ${picked.filename}` : 'Lo añade a Real-Debrid si hace falta'}
-              onClick={() => {
-                play(picked)
-                setPicked(null)
-              }}
-            >
-              Reproducir ahora
-            </SheetAction>
             {castEnabled ? (
-              <>
-                <SheetAction
-                  icon={<Cast className="size-5" />}
-                  hint={isEpisode ? 'Si es un pack, se envían todos sus episodios' : 'Aparecerá en la ficha de Stremio'}
-                  onClick={() => {
-                    doCast(picked)
-                    setPicked(null)
-                  }}
-                >
-                  Enviar a DMM Cast
-                </SheetAction>
-                {isEpisode && picked.filename ? (
-                  <SheetAction
-                    icon={<Cast className="size-5" />}
-                    hint={picked.filename}
-                    onClick={() => {
-                      doCast(picked, picked.filename)
-                      setPicked(null)
-                    }}
-                  >
-                    Enviar solo este episodio a DMM Cast
-                  </SheetAction>
-                ) : null}
-              </>
-            ) : null}
-            <SheetAction
-              icon={<Plus className="size-5" />}
-              hint="Selecciona automáticamente según tus ajustes"
-              onClick={() => {
-                add.mutate({ hash: picked.hash, name })
-                setPicked(null)
-              }}
-            >
-              Añadir a Real-Debrid
-            </SheetAction>
-            {isEpisode && picked.filename ? (
               <SheetAction
-                icon={<ListVideo className="size-5" />}
+                icon={<Cast className="size-5" />}
                 hint={picked.filename}
                 onClick={() => {
-                  add.mutate({ hash: picked.hash, name, onlyFilename: picked.filename })
+                  doCast(picked, picked.filename)
                   setPicked(null)
                 }}
               >
-                Añadir solo este episodio
+                Enviar solo este episodio a DMM Cast
               </SheetAction>
             ) : null}
+            <SheetAction
+              icon={<ListVideo className="size-5" />}
+              hint={picked.filename}
+              onClick={() => {
+                add.mutate({ hash: picked.hash, name, onlyFilename: picked.filename })
+                setPicked(null)
+              }}
+            >
+              Añadir solo este episodio
+            </SheetAction>
           </div>
         ) : null}
       </Sheet>
