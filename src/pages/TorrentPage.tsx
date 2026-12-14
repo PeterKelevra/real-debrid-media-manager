@@ -433,14 +433,6 @@ export function FileSheet({
     staleTime: 60 * 60_000,
   })
   const u = unrestrict.data
-  const transcode = useQuery({
-    queryKey: ['transcode', u?.id],
-    queryFn: () => rd.transcode(u!.id),
-    enabled: !!u?.streamable,
-    staleTime: 60 * 60_000,
-    retry: false,
-  })
-  const hls = transcode.data?.apple?.full
   const title = target?.title ?? (target?.file ? fileName(target.file.path) : u?.filename)
 
   return (
@@ -481,15 +473,6 @@ export function FileSheet({
           >
             Reproducir
           </ActionLink>
-          {u.streamable ? (
-            <ActionLink
-              href={hls}
-              icon={transcode.isPending ? <Spinner /> : <Tv className="size-5" />}
-              hint="Transcodificado por Real-Debrid (HLS)"
-            >
-              Streaming RD (enlace)
-            </ActionLink>
-          ) : null}
           {hash && target?.file ? <OfflineFileAction hash={hash} fileId={target.file.id} u={u} torrentName={torrentName} /> : null}
           <SheetAction
             icon={<Copy className="size-5" />}
