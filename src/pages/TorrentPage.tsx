@@ -16,6 +16,7 @@ import {
   Square,
   Tv,
   Cast,
+  EllipsisVertical,
 } from 'lucide-react'
 import { rd, magnetFromHash, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
@@ -65,6 +66,17 @@ export default function TorrentPage() {
   const fileSelection = useSettings((s) => s.fileSelection)
   const castEnabled = useSettings((s) => s.castEnabled)
   const castRecord = useSettings((s) => (info ? s.castHistory.find((c) => c.hash === info.hash.toLowerCase()) : undefined))
+
+  /** Reproducir un archivo con libmedia (con el id de IMDb para sus subtítulos, si se conoce). */
+  async function playFile(f: RdTorrentFile) {
+    if (!info) return
+    let imdb = subsIdFor(castRecord, f.path)
+    if (!imdb && info.original_filename) {
+      const found = await imdbFromOriginalName(info.original_filename).catch(() => null)
+      if (found) imdb = subsIdFromPick(found, f.path)
+    }
+    navigate(`/play?id=${info.id}&file=${f.id}${imdb ? `&imdb=${encodeURIComponent(imdb)}` : ''}`)
+  }
   const cast = useCastTorrent()
   const [pickImdb, setPickImdb] = useState(false)
 
@@ -231,12 +243,12 @@ export default function TorrentPage() {
           const checked = editSet.has(f.id)
           const Icon = isVideo(f.path) ? FileVideo : FileIcon
           return (
-            <li key={f.id}>
+            <li key={f.id} className="flex items-stretch">
               <button
                 disabled={!isEditing && !link}
-                onClick={() => (isEditing ? toggleFile(f.id) : link && setFileSheet({ file: f, link }))}
+                onClick={() => (isEditing ? toggleFile(f.id) : link && playFile(f))}
                 className={cn(
-                  'flex w-full items-center gap-3 px-4 py-3 text-left active:bg-zinc-900',
+                  'flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left active:bg-zinc-900',
                   !f.selected && !isEditing && 'opacity-40',
                 )}
               >
@@ -258,6 +270,15 @@ export default function TorrentPage() {
                 </div>
                 {!isEditing && link ? <Play className="size-5 shrink-0 text-zinc-400" /> : null}
               </button>
+              {!isEditing && link ? (
+                <button
+                  onClick={() => setFileSheet({ file: f, link })}
+                  aria-label="Más opciones"
+                  className="flex shrink-0 items-center px-3 text-zinc-400 active:bg-zinc-900"
+                >
+                  <EllipsisVertical className="size-5" />
+                </button>
+              ) : null}
             </li>
           )
         })}
