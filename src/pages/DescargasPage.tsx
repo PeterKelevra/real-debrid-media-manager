@@ -62,7 +62,11 @@ export default function DescargasPage() {
         {done.map((d) => (
             <SwipeRow
               key={d.key}
-              onOpen={() => navigate(`/play?offline=${encodeURIComponent(d.key)}`)}
+              onOpen={() => {
+                // Clave hash|archivo: se abre igual que cualquier enlace de torrent (la pantalla detecta la copia)
+                const [hash, fileId] = d.key.split('|')
+                navigate(fileId ? `/play?hash=${hash}&file=${fileId}` : `/play?offline=${encodeURIComponent(d.key)}`)
+              }}
               onDelete={(back) =>
                 removeOffline(d.key)
                   .then(() => toast.success('Descarga borrada'))
