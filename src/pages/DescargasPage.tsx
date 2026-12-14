@@ -33,9 +33,8 @@ export default function DescargasPage() {
         {running.map(([key, d]) => {
           const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
           return (
-            <li key={`run:${key}`}>
-              <SwipeRow onOpen={() => undefined} onDelete={(back) => cancelOfflineDownload(key).catch(back)}>
-                <div className="flex items-center gap-3 bg-zinc-950 px-4 py-3">
+            <SwipeRow key={`run:${key}`} onOpen={() => undefined} onDelete={(back) => cancelOfflineDownload(key).catch(back)}>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
                   {d.error ? (
                     <AlertCircle className="size-5 shrink-0 text-red-400" />
                   ) : (
@@ -57,13 +56,12 @@ export default function DescargasPage() {
                     )}
                   </div>
                 </div>
-              </SwipeRow>
-            </li>
+            </SwipeRow>
           )
         })}
         {done.map((d) => (
-          <li key={d.key}>
             <SwipeRow
+              key={d.key}
               onOpen={() => navigate(`/play?offline=${encodeURIComponent(d.key)}`)}
               onDelete={(back) =>
                 removeOffline(d.key)
@@ -74,7 +72,6 @@ export default function DescargasPage() {
                   })
               }
             >
-              <div className="flex items-center gap-3 bg-zinc-950 px-4 py-3">
                 {d.poster ? (
                   <img src={d.poster} alt="" className="aspect-[2/3] w-10 shrink-0 rounded-md object-cover" />
                 ) : (
@@ -84,9 +81,7 @@ export default function DescargasPage() {
                   <p className="truncate text-sm text-zinc-100">{d.title}</p>
                   <p className="mt-0.5 text-xs text-zinc-500">{formatBytes(d.size)} · en disco</p>
                 </div>
-              </div>
             </SwipeRow>
-          </li>
         ))}
       </ul>
     </>
