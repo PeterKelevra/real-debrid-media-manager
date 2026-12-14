@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { useSettings, type OfflineItem } from '../store/settings'
 import DownloadWorker from './download.worker.ts?worker'
-import type { StartMessage, WorkerOut } from './download.worker'
+import type { ImportMessage, StartMessage, WorkerOut } from './download.worker'
 
 /** Progreso de las descargas en curso (solo en memoria). */
 export interface ActiveDownload {
@@ -67,6 +67,47 @@ export function startOfflineDownload(item: Omit<OfflineItem, 'createdAt'> & { ur
   }
   const start: StartMessage = { type: 'start', name: offlineFileName(item.key), url: item.url, size: item.size }
   worker.postMessage(start)
+}
+
+/**
+ * Importa un archivo elegido por el usuario (p. ej. desde Archivos) y lo guarda en la app.
+ * El original no se toca: sigue donde estaba.
+ */
+export function importOfflineFile(file: File) {
+  const key = `local:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+  const title = file.name.replace(/\.[a-z0-9]{2,4}$/i, '')
+  const progress = useOfflineProgress.getState()
+  progress.set(key, { title, received: 0, size: file.size })
+  const worker = new DownloadWorker()
+  workers.set(key, worker)
+  const finish = () => {
+    worker.terminate()
+    workers.delete(key)
+  }
+  worker.onmessage = (e: MessageEvent<WorkerOut>) => {
+    const m = e.data
+    if (m.type === 'progress') {
+      progress.set(key, { title, received: m.received, size: file.size })
+    } else if (m.type === 'done') {
+      progress.set(key, null)
+      useSettings.getState().update({
+        offline: {
+          ...useSettings.getState().offline,
+          [key]: { key, filename: file.name, title, size: file.size, createdAt: Date.now() },
+        },
+      })
+      finish()
+    } else {
+      progress.set(key, { title, received: 0, size: file.size, error: m.message })
+      finish()
+    }
+  }
+  worker.onerror = () => {
+    progress.set(key, { title, received: 0, size: file.size, error: 'Error al importar' })
+    finish()
+  }
+  const msg: ImportMessage = { type: 'import', name: offlineFileName(key), file }
+  worker.postMessage(msg)
 }
 
 /** Cancela una descarga en curso (el archivo a medias se borra). */
