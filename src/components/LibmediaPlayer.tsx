@@ -380,19 +380,18 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           }`}
         >
           {hasSubs ? (
-            <label className="pointer-events-auto flex items-center justify-end gap-1.5 self-end p-2 text-white">
-              <Captions className="size-5 shrink-0 drop-shadow" aria-hidden />
-            {/* El selector mide lo que el texto elegido (span invisible); el select va encima, sin aportar ancho */}
-            <div className="relative min-w-0 max-w-[75%]">
-            <span aria-hidden className="invisible block rounded-lg px-2 py-1 text-xs whitespace-pre">
-              {chosenLabel}
-            </span>
-            <select
-              value={effective}
-              onChange={(e) => onChoose(e.target.value)}
-              aria-label="Subtítulos"
-              className="absolute inset-0 h-full w-full rounded-lg bg-black/60 px-2 py-1 text-xs text-white outline-none"
+            <label
+              title={chosenLabel}
+              className="pointer-events-auto relative m-2 flex size-10 items-center justify-center self-end rounded-full bg-black/40"
             >
+              <Captions className={`size-5 drop-shadow ${effective === 'none' ? 'text-zinc-500' : 'text-white'}`} aria-hidden />
+              {/* Selector nativo invisible encima del icono: al tocarlo se abre la lista */}
+              <select
+                value={effective}
+                onChange={(e) => onChoose(e.target.value)}
+                aria-label="Subtítulos"
+                className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              >
               <option value="none">Sin subtítulos</option>
               {embedded.length ? (
                 <optgroup label="Incluidos en el archivo">
@@ -412,8 +411,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
                   ))}
                 </optgroup>
               ) : null}
-            </select>
-            </div>
+              </select>
             </label>
           ) : null}
           <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
