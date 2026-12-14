@@ -367,9 +367,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
         {/* Capa de controles: no captura toques en el vacío (se pasa al vídeo) */}
         <div
           // inert: oculta la capa también para los toques (los hijos con pointer-events-auto no lo heredan)
-          inert={!showUi || !!error}
+          inert={!ready || !showUi || !!error}
           className={`absolute inset-0 z-[2] flex flex-col justify-between transition-opacity duration-200 ${
-            showUi && !error ? 'opacity-100' : 'pointer-events-none opacity-0'
+            ready && showUi && !error ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
           {hasSubs ? (
