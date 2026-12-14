@@ -90,6 +90,8 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   const [showUi, setShowUi] = useState(true)
   // Barra y saltos de 10 s se activan tras la primera pulsación de Reproducir
   const [started, setStarted] = useState(false)
+  // Punto donde se dejó el archivo: se salta en cuanto empieza la reproducción
+  const pendingStart = useRef(0)
   // null = automático (el primer subtítulo de búsqueda del idioma recordado)
   const [choice, setChoice] = useState<Choice | null>(null)
 
@@ -113,6 +115,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     // Cada archivo empieza con la selección automática por idioma (los ids son de cada archivo)
     setChoice(null)
     setStarted(false)
+    pendingStart.current = 0
     const run = queue.then(() => {
       if (disposed) return
       extStreams.current = {}
@@ -143,10 +146,11 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           total = Number(p.getDuration())
           setDuration(total)
           // Vuelve al punto donde se dejó (sin reproducir: el play lo pulsa el usuario)
+          // Hacer el salto antes de reproducir deja la pantalla en negro: se aplica en el primer Play
           const start = useSettings.getState().playProgress[resumeKey] ?? 0
           if (start > PROGRESS_STEP) {
+            pendingStart.current = start
             setTime(start)
-            p.seek(BigInt(Math.round(start))).catch(() => {})
           }
           // Pistas que trae el propio archivo (antes de añadir las de búsqueda)
           setEmbedded(
@@ -308,7 +312,14 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     if (!AVPlayer.audioContext) AVPlayer.startAudioPipeline().catch(() => {})
     AVPlayer.audioContext?.resume().catch(() => {})
     p.resume().catch(() => {})
-    p.play().catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    p.play()
+      .then(() => {
+        const t = pendingStart.current
+        if (!t) return
+        pendingStart.current = 0
+        p.seek(BigInt(Math.round(t))).catch(() => {})
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }
 
   // Doble toque: a la izquierda retrocede 10 s, a la derecha avanza 10 s
