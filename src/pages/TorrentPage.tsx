@@ -394,7 +394,7 @@ function OfflineButton({ info }: { info: RdTorrentInfo }) {
         }
       }}
     >
-      <Download className="size-4" /> Descargar sin conexión
+      <Download className="size-4" /> Guardar para ver sin conexión
     </Button>
   )
 }
@@ -481,7 +481,7 @@ export function FileSheet({
             </ActionLink>
           ) : null}
           <ActionLink href={u.download} download icon={<Download className="size-5" />}>
-            Descargar
+            Descargar al teléfono
           </ActionLink>
           <SheetAction
             icon={<Copy className="size-5" />}
