@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { Cast, FileQuestion, HardDrive, Library, Pencil, Search, Star, X } from 'lucide-react'
+import { Cast, FileQuestion, Film, HardDrive, Library, Pencil, Search, Star, Tv, X } from 'lucide-react'
 import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
 import type { RdTorrent } from '../api/realdebrid'
 import { useCatalogSearch, useTorrentInfo, useTorrents } from '../hooks/rd'
@@ -337,6 +337,13 @@ export default function BibliotecaPage() {
               {(pick.data ?? []).map((m) => (
                 <li key={`${m.type}-${m.id}`}>
                   <button onClick={() => assign(m)} className="flex w-full items-center gap-3 py-2.5 text-left active:bg-zinc-800">
+                    {m.poster ? (
+                      <img src={m.poster} alt="" loading="lazy" className="aspect-[2/3] w-9 shrink-0 rounded-md object-cover" />
+                    ) : (
+                      <span className="flex aspect-[2/3] w-9 shrink-0 items-center justify-center rounded-md bg-zinc-800 text-zinc-600">
+                        {m.type === 'movie' ? <Film className="size-4" /> : <Tv className="size-4" />}
+                      </span>
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm">{m.name}</span>
                       <span className="text-xs text-zinc-500">
