@@ -444,7 +444,7 @@ function ExternalActions({ url, subUrl }: { url: string; subUrl?: string }) {
           </a>
         ) : null}
         <a href={url} download className={btn}>
-          <Download className="size-4" /> Bajar
+          <Download className="size-4" /> Descargar
         </a>
         <button
           className={btn}
