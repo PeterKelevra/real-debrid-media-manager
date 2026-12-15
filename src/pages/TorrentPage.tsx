@@ -205,6 +205,15 @@ export default function TorrentPage() {
             {info.seeders ? <span>· {info.seeders} seeds</span> : null}
             {castRecord ? <CastBadge /> : null}
           </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {castRecord ? (
+              <a
+                href={castOpenUrl(castRecord)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#5b7cf5]/15 px-3 py-2 text-sm text-[#8ca6fa] active:bg-[#5b7cf5]/25"
+              >
+                <Play className="size-4" /> Stremio
+              </a>
+            ) : null}
           <button
             onClick={() =>
               reinsert.mutate(
@@ -218,6 +227,7 @@ export default function TorrentPage() {
           >
             <RotateCcw className="size-4" /> Reinsertar
           </button>
+          </div>
         </div>
         {isActiveStatus(info.status) ? (
           <div className="mt-3 space-y-1">
@@ -228,30 +238,22 @@ export default function TorrentPage() {
             </div>
           </div>
         ) : null}
-        {castEnabled && info.status === 'downloaded' ? (
+        {(castEnabled && info.status === 'downloaded') || castRecord ? (
           <div className="mt-4 flex gap-2">
-            <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast(libMeta?.id)}>
-              <Cast className="size-4" /> {castRecord ? 'Reenviar a DMM Cast' : 'Enviar a DMM Cast'}
-            </Button>
-            {castRecord ? (
-              <a
-                href={castOpenUrl(castRecord)}
-                className="inline-flex min-h-11 items-center rounded-xl bg-zinc-800 px-4 text-sm active:bg-zinc-700"
-              >
-                Abrir en Stremio
-              </a>
+            {castEnabled && info.status === 'downloaded' ? (
+              <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast(libMeta?.id)}>
+                <Cast className="size-4" /> {castRecord ? 'Reenviar a DMM Cast' : 'Enviar a DMM Cast'}
+              </Button>
             ) : null}
-          </div>
-        ) : null}
-        {castRecord ? (
-          <div className="mt-2">
-            <button
-              onClick={() => uncast.mutate(castRecord)}
-              disabled={uncast.isPending}
-              className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-red-500/15 px-4 text-sm text-red-400 active:bg-red-500/25 disabled:opacity-50"
-            >
-              Quitar de DMM Cast
-            </button>
+            {castRecord ? (
+              <button
+                onClick={() => uncast.mutate(castRecord)}
+                disabled={uncast.isPending}
+                className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl bg-red-500/15 px-4 text-sm text-red-400 active:bg-red-500/25 disabled:opacity-50"
+              >
+                Quitar de DMM Cast
+              </button>
+            ) : null}
           </div>
         ) : null}
       </section>
