@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.3",
+          "buildVersion": "116",
+          "date": "2026-12-15",
+          "localizedDescription": "Selector Películas/Series en la barra, descargas con carátula, fecha y aviso al terminar, progreso por episodio, borrado de descargas sin confirmación, importar y exportar asignaciones, cancelación de descargas al eliminar",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.3/RDManager-1.3.ipa",
+          "size": 19845037,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.2",
           "buildVersion": "112",
           "date": "2026-12-14",
