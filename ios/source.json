@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.4",
+          "buildVersion": "119",
+          "date": "2026-12-15",
+          "localizedDescription": "Botones unificados (misma altura y radio), detalle del torrent con Quitar de DMM Cast, Stremio junto a Reinsertar, descarga sin conexión de los archivos seleccionados, selector Películas/Series como botón, cabecera de Biblioteca y Explorar más compacta",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.4/RDManager-1.4.ipa",
+          "size": 19851607,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.3",
           "buildVersion": "116",
           "date": "2026-12-15",
