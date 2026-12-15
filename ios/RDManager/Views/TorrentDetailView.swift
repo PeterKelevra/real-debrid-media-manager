@@ -52,9 +52,9 @@ struct TorrentDetailView: View {
             if let info {
                 Section {
                     header(info)
-                    if castEnabled, info.status == "downloaded" || castRecord(info) != nil {
+                    if (castEnabled && info.status == "downloaded") || castRecord(info) != nil {
                         HStack(spacing: 8) {
-                            if info.status == "downloaded" {
+                            if castEnabled, info.status == "downloaded" {
                                 Button {
                                     Task { await sendToCast(info) }
                                 } label: {
@@ -66,36 +66,42 @@ struct TorrentDetailView: View {
                                     }
                                     .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(.bordered)
-                                .tint(Theme.accent)
-                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .buttonStyle(AppButtonStyle(color: Theme.accent))
                                 .disabled(busy)
                             }
-                            if let record = castRecord(info), let url = CastStore.stremioURL(record) {
-                                Link(destination: url) {
+                            if let record = castRecord(info) {
+                                Button(role: .destructive) {
+                                    Task { await cast.remove(record) }
+                                } label: {
                                     HStack(spacing: 4) {
-                                        Image(systemName: "arrow.up.right.square")
-                                        Text("Abrir en Stremio")
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.8)
+                                        Image(systemName: "xmark.circle")
+                                            .font(.footnote)
+                                        Text("Quitar de DMM Cast")
                                     }
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
                                     .frame(maxWidth: .infinity)
                                 }
-                                .buttonStyle(.bordered)
-                                .tint(.secondary)
-                                .frame(maxWidth: .infinity, minHeight: 40)
+                                .buttonStyle(AppButtonStyle(color: .red))
                             }
                         }
-                        .buttonBorderShape(.roundedRectangle(radius: 12))
                     }
-                    if let record = castRecord(info) {
-                        Button(role: .destructive) {
-                            Task { await cast.remove(record) }
+                    if info.status == "downloaded", !selectedFiles(info).isEmpty {
+                        let allSaved = selectedFiles(info).allSatisfy { offline.saved(OfflineStore.key(hash: info.hash, fileId: $0.id)) != nil }
+                        Button {
+                            Task { await saveOffline(info) }
                         } label: {
-                            Label("Quitar de DMM Cast", systemImage: "xmark.circle")
-                                .frame(maxWidth: .infinity)
+                            HStack(spacing: 4) {
+                                Image(systemName: allSaved ? "internaldrive.fill" : "arrow.down.circle")
+                                    .font(.footnote)
+                                Text(allSaved ? "Disponible sin conexión" : "Descargar para ver sin conexión")
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                            }
+                            .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(AppButtonStyle(color: Theme.accent))
+                        .disabled(allSaved)
                     }
                     if let castMessage {
                         Text(castMessage).font(.caption).foregroundStyle(Theme.textSecondary)
@@ -148,11 +154,11 @@ struct TorrentDetailView: View {
                     Button(selection.count == info.files.count ? "Ninguno" : "Todos") {
                         self.selection = selection.count == info.files.count ? [] : Set(info.files.map(\.id))
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(AppButtonStyle(color: Theme.textSecondary))
                     Button("\(info.status == "waiting_files_selection" ? "Descargar" : "Aplicar") (\(selection.count))") {
                         Task { await apply(Array(selection).sorted(), info: info) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(AppButtonStyle(color: Theme.accent, prominent: true))
                     .disabled(selection.isEmpty || busy)
                 }
                 .frame(maxWidth: .infinity)
@@ -293,15 +299,29 @@ struct TorrentDetailView: View {
                 }
                 Spacer(minLength: 0)
                 if selection == nil {
-                    Button {
-                        Task { await reinsert(info) }
-                    } label: {
-                        Label("Reinsertar", systemImage: "arrow.clockwise")
+                    HStack(spacing: 8) {
+                        if let record = castRecord(info), let url = CastStore.stremioURL(record) {
+                            Link(destination: url) {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "play.tv").font(.footnote)
+                                    Text("Stremio")
+                                }
+                                .lineLimit(1)
+                            }
+                            .buttonStyle(AppButtonStyle(color: Color(red: 0x5B / 255, green: 0x7C / 255, blue: 0xF5 / 255), fullWidth: false))
+                        }
+                        Button {
+                            Task { await reinsert(info) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "arrow.clockwise").font(.footnote)
+                                Text("Reinsertar")
+                            }
+                            .lineLimit(1)
+                        }
+                        .buttonStyle(AppButtonStyle(color: Theme.accent, fullWidth: false))
+                        .disabled(busy)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(Theme.accent)
-                    .controlSize(.small)
-                    .disabled(busy)
                 }
             }
             if isActive(info.status) {
@@ -536,6 +556,21 @@ struct TorrentDetailView: View {
 
     private func castRecord(_ info: RDTorrentInfo) -> CastRecord? {
         cast.records.first { $0.hash == info.hash.lowercased() }
+    }
+
+    /// Archivos seleccionados de un torrent que tienen enlace de descarga (los que se guardan sin conexión).
+    private func selectedFiles(_ info: RDTorrentInfo) -> [RDTorrentFile] {
+        info.files.filter { $0.selected == 1 && info.linkByFile[$0.id] != nil }
+    }
+
+    /// Guarda sin conexión todos los archivos seleccionados que aún no están guardados ni descargándose.
+    private func saveOffline(_ info: RDTorrentInfo) async {
+        for f in selectedFiles(info) {
+            guard let link = info.linkByFile[f.id] else { continue }
+            let key = OfflineStore.key(hash: info.hash, fileId: f.id)
+            guard offline.saved(key) == nil, offline.download(key) == nil else { continue }
+            await offline.start(key: key, title: (f.path as NSString).lastPathComponent, link: link)
+        }
     }
 
     private func sendToCast(_ info: RDTorrentInfo, imdbId: String? = nil) async {

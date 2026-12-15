@@ -78,7 +78,7 @@ struct AssignTitleView: View {
                             Button("Buscar") {
                                 Task { await search() }
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(AppButtonStyle(color: Theme.accent, prominent: true))
                             .disabled(!canSearch)
                         }
                     }

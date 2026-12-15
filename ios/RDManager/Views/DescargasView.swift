@@ -83,13 +83,12 @@ struct DescargasView: View {
                             Button("Reintentar") {
                                 Task { await store.retry(d.id) }
                             }
-                            .buttonStyle(.bordered)
-                            .tint(Theme.accent)
+                            .buttonStyle(AppButtonStyle(color: Theme.accent))
                         }
                         Button("Quitar") {
                             store.dismiss(d.id)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(AppButtonStyle(color: Theme.textSecondary))
                     }
                 } else {
                     ProgressView(value: d.progress).tint(Theme.accent)

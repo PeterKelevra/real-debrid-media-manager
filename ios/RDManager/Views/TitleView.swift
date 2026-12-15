@@ -384,8 +384,8 @@ struct TitleView: View {
                 Label("Reproducir", systemImage: "play.fill")
                     .font(.footnote.weight(.semibold))
                     .padding(.horizontal, 12)
-                    .frame(height: 34)
-                    .background(Theme.accent, in: Capsule())
+                    .frame(height: 40)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12))
                     .foregroundStyle(.black)
             } else {
                 Image(systemName: "play.fill")
@@ -453,8 +453,8 @@ struct TitleView: View {
                     }
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                    .frame(height: 40)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                 }
                 Text("Torrents\(sources.isEmpty ? "" : " (\(listed.count)\(listed.count != shown.count ? " de \(shown.count)" : ""))")")
                     .font(.subheadline.weight(.semibold))
@@ -470,8 +470,8 @@ struct TitleView: View {
                     }
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 10)
-                    .frame(height: 32)
-                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
+                    .frame(height: 40)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
             if availableQualities.count > 1 {
@@ -674,12 +674,12 @@ struct TitleView: View {
             }
             .font(.footnote.weight(.medium))
             .frame(maxWidth: .infinity)
-            .frame(height: 38)
+            .frame(height: 40)
             .foregroundStyle(tone == .solid ? Color.black : (tone == .violetSoft ? Color.red : Color.white))
-            .background(background(for: tone), in: RoundedRectangle(cornerRadius: 10))
+            .background(background(for: tone), in: RoundedRectangle(cornerRadius: 12))
             .overlay {
                 if tone == .violetSoft {
-                    RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.3), lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 12).stroke(Color.red.opacity(0.3), lineWidth: 1)
                 }
             }
 

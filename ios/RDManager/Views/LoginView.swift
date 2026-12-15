@@ -25,7 +25,7 @@ struct LoginView: View {
             } label: {
                 if working { ProgressView() } else { Text("Entrar").frame(maxWidth: .infinity) }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(AppButtonStyle(color: Theme.accent, prominent: true))
             .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || working)
             if let errorText {
                 Text(errorText).foregroundStyle(.red).font(.footnote)

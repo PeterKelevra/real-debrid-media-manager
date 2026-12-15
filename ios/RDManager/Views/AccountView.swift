@@ -57,12 +57,12 @@ struct AccountView: View {
                                 Label("Exportar", systemImage: "square.and.arrow.up")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(AppButtonStyle(color: Theme.accent))
                             Button { showImporter = true } label: {
                                 Label("Importar", systemImage: "square.and.arrow.down")
                                     .frame(maxWidth: .infinity)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(AppButtonStyle(color: Theme.accent))
                         }
                         .tint(Theme.accent)
                         if let assignmentsText {
