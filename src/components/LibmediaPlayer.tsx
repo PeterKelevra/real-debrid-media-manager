@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import AVPlayer, { Events } from '@libmedia/avplayer'
+import AVPlayer, { AVPlayerSupportedCodecs, Events } from '@libmedia/avplayer'
 import { Captions, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
@@ -174,6 +174,11 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           if (start > PROGRESS_STEP) {
             pendingStart.current = start
             setTime(start)
+          }
+          // Vídeo con un códec que libmedia no decodifica: se avisa para usar otra versión
+          const video = p.getStreams().find((s) => String(s.mediaType).toLowerCase() === 'video')
+          if (video && !AVPlayerSupportedCodecs.includes(video.codecparProxy.codecId)) {
+            console.warn('[libmedia] códec de vídeo no soportado', video.codecparProxy.codecId)
           }
           // Pistas que trae el propio archivo (antes de añadir las de búsqueda)
           setEmbedded(

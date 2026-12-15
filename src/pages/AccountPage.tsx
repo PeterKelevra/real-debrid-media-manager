@@ -1,8 +1,10 @@
-import { useState } from 'react'
+import { idbQueryPersister } from '../store/queryPersister'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOut, Crown, ExternalLink } from 'lucide-react'
+import { LogOut, Crown, ExternalLink, Download, Upload } from 'lucide-react'
 import { useUser, useTorrents } from '../hooks/rd'
 import { useSettings, type FileSelection, type Player } from '../store/settings'
+import { toast } from '../store/toast'
 import { formatBytes, formatDate, cn } from '../lib/utils'
 import { Button, ErrorBox, Segmented, Select, Sheet, Spinner, TopBar } from '../components/ui'
 import { CastSection } from '../components/CastSection'
@@ -27,10 +29,41 @@ export default function AccountPage() {
   const days = user.data ? Math.floor(user.data.premium / 86400) : 0
   const librarySize = (torrents.data ?? []).reduce((acc, t) => acc + t.bytes, 0)
 
+  const importInput = useRef<HTMLInputElement>(null)
+
+  // Asignaciones manuales de la biblioteca (torrent → título), en un JSON que también lee la app móvil
+  function exportAssignments() {
+    const assignments = Object.entries(s.libraryMap).map(([key, v]) => ({ key, id: v.id, type: v.type, label: v.label }))
+    const blob = new Blob([JSON.stringify({ version: 1, assignments }, null, 2)], { type: 'application/json' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = 'asignaciones-biblioteca.json'
+    a.click()
+    URL.revokeObjectURL(a.href)
+    toast.success(`${assignments.length} asignaciones exportadas`)
+  }
+
+  async function importAssignments(file: File) {
+    try {
+      const data = JSON.parse(await file.text()) as { version?: number; assignments?: unknown }
+      if (!Array.isArray(data.assignments)) throw new Error('El archivo no tiene asignaciones')
+      const incoming: Record<string, { id: string; type: 'movie' | 'series'; label?: string }> = {}
+      for (const a of data.assignments as Array<{ key?: unknown; id?: unknown; type?: unknown; label?: unknown }>) {
+        if (typeof a.key !== 'string' || typeof a.id !== 'string' || (a.type !== 'movie' && a.type !== 'series')) continue
+        incoming[a.key] = { id: a.id, type: a.type, label: typeof a.label === 'string' ? a.label : undefined }
+      }
+      // Se fusiona: lo importado sustituye solo a las mismas claves; lo demás se conserva
+      s.update({ libraryMap: { ...s.libraryMap, ...incoming } })
+      toast.success(`${Object.keys(incoming).length} asignaciones importadas`)
+    } catch (e) {
+      toast.error((e as Error).message || 'No se pudo importar el archivo')
+    }
+  }
+
   function logout() {
     s.logout()
     qc.clear()
-    localStorage.removeItem('rdmm-cache')
+    void idbQueryPersister.removeClient()
   }
 
   return (
@@ -114,6 +147,30 @@ export default function AccountPage() {
             options={PLAYERS.map((p) => ({ value: p.id, label: p.label }))}
             onChange={(v) => s.update({ player: v })}
           />
+        </Group>
+
+        <Group title="Asignaciones de biblioteca">
+          <div className="flex gap-2">
+            <Button variant="secondary" className="flex-1" onClick={exportAssignments}>
+              <Upload size={16} />
+              Exportar
+            </Button>
+            <Button variant="secondary" className="flex-1" onClick={() => importInput.current?.click()}>
+              <Download size={16} />
+              Importar
+            </Button>
+            <input
+              ref={importInput}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                e.target.value = ''
+                if (file) void importAssignments(file)
+              }}
+            />
+          </div>
         </Group>
 
         <Group title="Conexión con Real-Debrid">

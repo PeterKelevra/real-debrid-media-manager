@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import {
   Play,
   Download,
@@ -25,7 +25,7 @@ import { useSettings, type CastRecord } from '../store/settings'
 import { useLibraryMeta } from '../hooks/libraryMeta'
 import { getMeta } from '../api/catalog'
 import { useQuery } from '@tanstack/react-query'
-import { useCastTorrent } from '../hooks/cast'
+import { useCastTorrent, useUncast } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
 import { imdbFromOriginalName } from '../api/catalog'
 import { CastBadge } from '../components/ui'
@@ -63,6 +63,7 @@ import {
 export default function TorrentPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const { data: info, isPending, error, refetch } = useTorrentInfo(id)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [editing, setEditing] = useState<Set<number> | null>(null)
@@ -84,6 +85,7 @@ export default function TorrentPage() {
     navigate(`/play/${info.hash.toLowerCase()}/${f.id}${imdb ? `?imdb=${encodeURIComponent(imdb)}` : ''}`)
   }
   const cast = useCastTorrent()
+  const uncast = useUncast()
   const [pickImdb, setPickImdb] = useState(false)
 
   const links = useMemo(() => (info ? linkMap(info) : new Map<number, string>()), [info])
@@ -106,7 +108,7 @@ export default function TorrentPage() {
   if (isPending || error || !info)
     return (
       <>
-        <TopBar back title="Torrent" />
+        <TopBar back backTo={(location.state as { from?: string } | null)?.from ?? '/'} title="Torrent" />
         {isPending ? <CenterSpinner /> : <ErrorBox error={error} onRetry={() => refetch()} />}
       </>
     )
@@ -150,6 +152,7 @@ export default function TorrentPage() {
     <>
       <TopBar
         back
+        backTo={(location.state as { from?: string } | null)?.from ?? '/'}
         title="Torrent"
         right={
           <button
@@ -227,7 +230,7 @@ export default function TorrentPage() {
         ) : null}
         {castEnabled && info.status === 'downloaded' ? (
           <div className="mt-4 flex gap-2">
-            <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast()}>
+            <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast(libMeta?.id)}>
               <Cast className="size-4" /> {castRecord ? 'Reenviar a DMM Cast' : 'Enviar a DMM Cast'}
             </Button>
             {castRecord ? (
@@ -238,6 +241,17 @@ export default function TorrentPage() {
                 Abrir en Stremio
               </a>
             ) : null}
+          </div>
+        ) : null}
+        {castRecord ? (
+          <div className="mt-2">
+            <button
+              onClick={() => uncast.mutate(castRecord)}
+              disabled={uncast.isPending}
+              className="inline-flex min-h-11 w-full items-center justify-center rounded-xl bg-red-500/15 px-4 text-sm text-red-400 active:bg-red-500/25 disabled:opacity-50"
+            >
+              Quitar de DMM Cast
+            </button>
           </div>
         ) : null}
       </section>

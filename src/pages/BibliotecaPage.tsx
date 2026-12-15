@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { Cast, FileQuestion, Film, HardDrive, Library, Pencil, Search, Star, Tv, X } from 'lucide-react'
 import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
 import { rd, type RdTorrent } from '../api/realdebrid'
@@ -10,7 +10,7 @@ import { guessTitle } from '../components/ImdbPicker'
 import { useSettings, type LibraryMetaSort } from '../store/settings'
 import { fileName, isVideo } from '../lib/utils'
 import { useOfflineProgress } from '../offline/store'
-import { CenterSpinner, EmptyState, ErrorBox, MediaTypeSelect, Sheet, SortSelect, TopBar } from '../components/ui'
+import { CenterSpinner, EmptyState, ErrorBox, MediaTypeToggle, Sheet, SortSelect, TopBar } from '../components/ui'
 
 const SORTS: { id: LibraryMetaSort; label: string }[] = [
   { id: 'name', label: 'Nombre' },
@@ -30,7 +30,7 @@ interface Entry {
 
 function sortEntries(list: Entry[], sort: LibraryMetaSort): Entry[] {
   const arr = [...list]
-  if (sort === 'name') return arr.sort((a, b) => a.meta.name.localeCompare(b.meta.name, 'es'))
+  if (sort === 'name') return arr.sort((a, b) => (a.meta.name ?? '').localeCompare(b.meta.name ?? '', 'es'))
   if (sort === 'rating')
     return arr.sort((a, b) => (parseFloat(b.meta.imdbRating ?? '') || 0) - (parseFloat(a.meta.imdbRating ?? '') || 0))
   const year = (e: Entry) => parseInt(e.meta.releaseInfo ?? '', 10) || 0
@@ -52,11 +52,12 @@ function LibraryCard({
   downloading?: number
 }) {
   const m = entry.meta
+  const here = useLocation()
   return (
     <div>
       <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-800">
         {m.poster ? <img src={m.poster} alt="" loading="lazy" className="size-full object-cover" /> : null}
-        <Link to={entry.link} aria-label={m.name} className="absolute inset-0 active:opacity-80" />
+        <Link to={entry.link} state={{ from: here.pathname + here.search }} aria-label={m.name} className="absolute inset-0 active:opacity-80" />
         {casted ? (
           <span
             title="Enviado a DMM Cast"
@@ -90,7 +91,7 @@ function LibraryCard({
           <Pencil className="size-3.5" />
         </button>
       </div>
-      <Link to={entry.link} className="block">
+      <Link to={entry.link} state={{ from: here.pathname + here.search }} className="block">
         <p className="mt-1.5 line-clamp-2 text-[13px] leading-snug text-zinc-100">{m.name}</p>
         <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
           {m.releaseInfo}
@@ -156,7 +157,7 @@ export default function BibliotecaPage() {
     const torrent = data?.find((t) => t.hash.toLowerCase() === hash)
     const mp = libraryMap[k]
     const m = fileMetas[i]?.data
-    if (torrent && m) {
+    if (torrent && m && m.name) {
       // Cada archivo se reproduce directamente, con su id de IMDb para los subtítulos
       const fileId = k.split('|')[1]
       const link = `/play/${torrent.hash.toLowerCase()}/${fileId}?imdb=${encodeURIComponent(mp.id)}`
@@ -182,7 +183,7 @@ export default function BibliotecaPage() {
     ]
     for (const e of all) {
       if (e.meta.type !== type) continue
-      if (!words.every((w) => e.meta.name.toLowerCase().includes(w))) continue
+      if (!words.every((w) => (e.meta.name ?? '').toLowerCase().includes(w))) continue
       const id = `${e.meta.type}:${e.meta.id}`
       if (!seen.has(id)) seen.set(id, e)
     }
@@ -274,7 +275,7 @@ export default function BibliotecaPage() {
         title="Biblioteca"
         right={
           <div className="mr-2">
-            <MediaTypeSelect value={type} onChange={setType} />
+            <MediaTypeToggle value={type} onChange={setType} />
           </div>
         }
       />

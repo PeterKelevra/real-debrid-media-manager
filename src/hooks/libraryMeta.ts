@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query'
 import { getMeta, identifyTorrentName, type MetaPreview } from '../api/catalog'
-import type { RdTorrent } from '../api/realdebrid'
+import { rd, type RdTorrent } from '../api/realdebrid'
 import { useSettings } from '../store/settings'
 
 export interface LibraryItem {
@@ -27,6 +27,8 @@ export function useLibraryMeta(torrents: RdTorrent[]): LibraryItem[] {
           if (mapped) {
             try {
               const m = await getMeta(mapped.type, mapped.id)
+              // Sin nombre no hay carátula útil: se trata como no identificado
+              if (!m.name) throw new Error('sin nombre')
               return { ...m, id: mapped.id, type: mapped.type }
             } catch {
               /* sin metadatos: se intenta por el resto de fuentes */
@@ -36,21 +38,27 @@ export function useLibraryMeta(torrents: RdTorrent[]): LibraryItem[] {
             const type = cast.keys.some((k) => k.includes(':')) ? 'series' : 'movie'
             try {
               const m = await getMeta(type, cast.imdbId)
+              if (!m.name) throw new Error('sin nombre')
               return { ...m, id: cast.imdbId, type }
             } catch {
               /* sin metadatos: se intenta por nombre */
             }
           }
-          return identifyTorrentName(t.filename)
+          // Por nombre; si no basta, también por los nombres de los archivos del torrent
+          const byName = await identifyTorrentName(t.filename)
+          if (byName) return byName
+          const files = await rd.torrentInfo(t.id).then((i) => i.files.map((f) => f.path)).catch(() => [])
+          return identifyTorrentName(t.filename, files)
         },
-        staleTime: 7 * 24 * 60 * 60_000,
+        // Las identificaciones se guardan 7 días; los "sin identificar" se reintentan en cada carga
+        staleTime: (q: { state: { data: unknown } }) => (q.state.data ? 7 * 24 * 60 * 60_000 : 0),
         retry: false,
       }
     }),
   })
-  return torrents.map((torrent, i) => ({
-    torrent,
-    meta: queries[i]?.data ?? null,
-    pending: !!queries[i]?.isPending,
-  }))
+  return torrents.map((torrent, i) => {
+    // Sin nombre no hay carátula útil (también en las respuestas guardadas en caché): no identificado
+    const meta = queries[i]?.data?.name ? queries[i].data ?? null : null
+    return { torrent, meta, pending: !!queries[i]?.isPending }
+  })
 }

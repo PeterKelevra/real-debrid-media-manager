@@ -14,19 +14,30 @@ async function castInfo(info: RdTorrentInfo, imdbId?: string, title?: string): P
     throw new Error('Real-Debrid aún lo está descargando. Envíalo a DMM Cast cuando esté listo.')
   const res = await castLibraryTorrent(info.id, info.hash, imdbId)
   if (res.status === 'need_imdb_id') return { kind: 'need_imdb', info }
+  // DMM puede devolver el id como tt123:temporada:episodio: el registro usa el id base
+  const [baseId, sNum, eNum] = res.imdbId.split(':')
+  const season = res.season ?? sNum
+  const episode = res.episode ?? eNum
   const paths = info.files.filter((f) => f.selected).map((f) => f.path)
   const onlyFile = paths.length === 1 ? paths[0].split('/').pop() : undefined
   const record: CastRecord = {
     hash: info.hash.toLowerCase(),
-    imdbId: res.imdbId,
+    imdbId: baseId,
     title: title ?? info.filename,
-    keys: res.mediaType === 'movie' ? [res.imdbId] : guessCastKeys(res.imdbId, paths, res),
+    // Claves por episodio según los archivos (un pack tiene varios); sin SxxExx queda solo el id de la película
+    keys: guessCastKeys(baseId, paths, { season, episode }),
     stremioUrl: res.redirectUrl,
     at: new Date().toISOString(),
     size: info.bytes,
     file: onlyFile,
   }
-  useSettings.getState().addCast(record)
+  // Si este torrent se envió antes con otro id de IMDb, el envío antiguo se borra (DMM y aquí)
+  const st = useSettings.getState()
+  for (const old of st.castHistory.filter((c) => c.hash === record.hash && c.imdbId !== record.imdbId)) {
+    for (const key of old.keys) await deleteCast(key, old.hash).catch(() => undefined)
+    st.removeCast(old.hash, old.imdbId)
+  }
+  st.addCast(record)
   return { kind: 'done', record }
 }
 

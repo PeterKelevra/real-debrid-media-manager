@@ -22,10 +22,22 @@ export const qk = {
 
 export const useUser = () => useQuery({ queryKey: qk.user, queryFn: () => rd.user(), staleTime: 5 * 60_000 })
 
+/** Quita del historial de Cast los envíos cuyo torrent ya no está en Real-Debrid (solo con una lista cargada). */
+function pruneCastHistory(list: RdTorrent[]) {
+  const st = useSettings.getState()
+  const hashes = new Set(list.map((t) => t.hash.toLowerCase()))
+  const kept = st.castHistory.filter((c) => hashes.has(c.hash.toLowerCase()))
+  if (kept.length !== st.castHistory.length) st.update({ castHistory: kept })
+}
+
 export const useTorrents = () =>
   useQuery({
     queryKey: qk.torrents,
-    queryFn: rd.torrents,
+    queryFn: async () => {
+      const list = await rd.torrents()
+      pruneCastHistory(list)
+      return list
+    },
     staleTime: 30_000,
     // Refresco automático mientras haya algo descargándose
     refetchInterval: (q) => (q.state.data?.some((t) => isActiveStatus(t.status)) ? 5_000 : false),

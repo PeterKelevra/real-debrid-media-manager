@@ -7,6 +7,7 @@ import BibliotecaPage from './pages/BibliotecaPage'
 import FuentesPage from './pages/FuentesPage'
 import TorrentPage from './pages/TorrentPage'
 import DescargasPage from './pages/DescargasPage'
+import PlayLinkPage from './pages/PlayLinkPage'
 import TitlePage from './pages/TitlePage'
 import AccountPage from './pages/AccountPage'
 import PlayPage from './pages/PlayPage'
@@ -40,6 +41,7 @@ export default function App() {
             <Route path="account" element={<AccountPage />} />
             <Route path="cast" element={<CastPage />} />
             <Route path="play" element={<PlayPage />} />
+            <Route path="reproducir" element={<PlayLinkPage />} />
             <Route path="play/:hash/:file" element={<PlayPage />} />
             <Route path="play/:hash" element={<PlayPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

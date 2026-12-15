@@ -12,7 +12,7 @@ import {
 import { useCatalogInfinite, useCatalogSearch } from '../hooks/rd'
 import { useSettings } from '../store/settings'
 import { PosterGrid } from '../components/Posters'
-import { CenterSpinner, EmptyState, ErrorBox, MediaTypeSelect, Select, Spinner, TopBar } from '../components/ui'
+import { CenterSpinner, EmptyState, ErrorBox, MediaTypeToggle, Select, Spinner, TopBar } from '../components/ui'
 
 const isCatalog = (c?: string): c is CatalogId => !!c && c in CATALOGS
 
@@ -115,7 +115,7 @@ export default function ExplorePage() {
         title="Explorar"
         right={
           <div className="mr-2">
-            <MediaTypeSelect value={type} onChange={(t) => go({ type: t })} />
+            <MediaTypeToggle value={type} onChange={(t) => go({ type: t })} />
           </div>
         }
       >

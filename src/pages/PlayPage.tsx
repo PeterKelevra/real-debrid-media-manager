@@ -1,15 +1,15 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Ban, Copy, Download, ExternalLink, Play, Trash2, Tv, Zap } from 'lucide-react'
+import { ArrowLeft, Ban, Copy, Download, ExternalLink, Play, Trash2, Zap } from 'lucide-react'
 import { rd, magnetFromHash, RdError, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
 import { addAndSelect, qk, useDeleteTorrents, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type OfflineItem, type Player } from '../store/settings'
 import { toast } from '../store/toast'
-import { findSubtitles, subtitleBlobUrl, type SubtitleOption } from '../api/subtitles'
+import { findSubtitles, type SubtitleOption } from '../api/subtitles'
 import { offlineFile } from '../offline/store'
 import { copyText, fileName, formatBytes, formatSpeed, pickPlayableFile, platform, playerUrl, statusTone, STATUS_LABEL, cn } from '../lib/utils'
-import { Button, Chip, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
+import { Button, ErrorBox, ProgressBar, Spinner, TopBar } from '../components/ui'
 
 const EXTERNAL: { id: Player; label: string }[] = [
   { id: 'vlc', label: 'VLC' },
@@ -145,16 +145,6 @@ function PlayRemote() {
   })
   const u = unrestrict.data
 
-  // 4. Versión transcodificada (HLS) para reproducir en el navegador
-  const transcode = useQuery({
-    queryKey: ['transcode', u?.id],
-    queryFn: () => rd.transcode(u!.id),
-    enabled: !!u?.streamable,
-    staleTime: 60 * 60_000,
-    retry: false,
-  })
-  const hls = transcode.data?.apple?.full
-
   const title = u?.filename ?? (target ? fileName(target.file.path) : info?.filename ?? name ?? 'Reproducir')
   const error = ensure.error ?? torrent.error ?? unrestrict.error
   const failed = info && statusTone(info.status) === 'error'
@@ -225,15 +215,18 @@ function PlayRemote() {
           <Step text="Generando enlace…" />
         ) : (
           <>
-            <VideoPlayer
-              direct={u.download}
-              filename={u.filename}
-              hls={hls}
-              hlsLoading={!!u.streamable && transcode.isPending}
-              subsId={subsId}
-              resumeKey={`${u.filename}|${u.filesize}`}
-              onSubChange={setChosenSubUrl}
-            />
+            <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
+              <LibmediaPlayer
+                src={streamProxyUrl(u.download)}
+                ext={extOf(u.filename)}
+                subs={subList}
+                lang={subLangPref}
+                memoKey={subKeyPref}
+                onMemo={setSubMemo}
+                resumeKey={`${u.filename}|${u.filesize}`}
+                onSubChange={setChosenSubUrl}
+              />
+            </Suspense>
             <p className="flex items-center gap-1.5 text-xs text-zinc-500">
               <Zap className="size-3.5 text-emerald-400" /> {formatBytes(u.filesize)} · {u.mimeType}
             </p>
@@ -270,177 +263,6 @@ function useSubtitleList(id?: string) {
     retry: false,
   })
   return q.data ?? NO_SUBS
-}
-
-/** <video> con dos fuentes: transcodificada por RD (HLS, compatible siempre) u original (directa). */
-function VideoPlayer({
-  direct,
-  filename,
-  hls,
-  hlsLoading,
-  subsId,
-  resumeKey,
-  onSubChange,
-}: {
-  direct: string
-  filename: string
-  hls?: string
-  hlsLoading: boolean
-  subsId?: string
-  /** Clave del archivo para recordar el punto donde se dejó. */
-  resumeKey: string
-  /** Avisa del subtítulo de búsqueda elegido (su URL SRT), para los reproductores externos. */
-  onSubChange: (url: string | undefined) => void
-}) {
-  const ref = useRef<HTMLVideoElement>(null)
-  const subs = useSubtitleList(subsId)
-  // Se recuerda el último idioma elegido: al cargar otro torrent se busca ese mismo idioma
-  const subLang = useSettings((s) => s.subtitleLang)
-  const setSubLang = (lang: string) => useSettings.getState().update({ subtitleLang: lang })
-  const subKey = useSettings((s) => s.subtitleKey)
-  const setSubMemo = (key: string, lang: string) => useSettings.getState().update({ subtitleKey: key, subtitleLang: lang })
-  // Subtítulo elegido (id). null = automático: el primero del idioma recordado
-  const [subId, setSubId] = useState<string | null>(null)
-  const opt = subId === '' ? undefined : subs.find((o) => o.id === subId) ?? subs.find((o) => o.lang === subLang)
-  useEffect(() => onSubChange(opt?.url), [opt?.url, onSubChange])
-  const [subUrl, setSubUrl] = useState<string | null>(null)
-  useEffect(() => {
-    if (!opt) return setSubUrl(null)
-    let url: string | null = null
-    let cancelled = false
-    subtitleBlobUrl(opt.url)
-      .then((u) => {
-        if (cancelled) return URL.revokeObjectURL(u)
-        url = u
-        setSubUrl(u)
-      })
-      .catch(() => setSubUrl(null))
-    return () => {
-      cancelled = true
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [opt?.id, opt?.url])
-  const [mode, setMode] = useState<'hls' | 'direct'>(hls || hlsLoading ? 'hls' : 'direct')
-  const [failed, setFailed] = useState(false)
-  const effective = hls || hlsLoading ? mode : 'direct'
-  const src = effective === 'hls' ? hls : direct
-
-  useEffect(() => {
-    const video = ref.current
-    if (!video || !src) return
-    setFailed(false)
-    let destroy: (() => void) | undefined
-    const native = video.canPlayType('application/vnd.apple.mpegurl')
-    if (effective === 'hls' && !native) {
-      // Chrome/Android/Firefox: hls.js (carga diferida para no inflar el bundle)
-      let cancelled = false
-      import('hls.js').then(({ default: Hls }) => {
-        if (cancelled) return
-        if (!Hls.isSupported()) return setFailed(true)
-        const h = new Hls()
-        h.on(Hls.Events.ERROR, (_e, data) => data.fatal && setFailed(true))
-        h.loadSource(src)
-        h.attachMedia(video)
-        destroy = () => h.destroy()
-      })
-      return () => {
-        cancelled = true
-        destroy?.()
-      }
-    }
-    video.src = src
-    return () => {
-      video.removeAttribute('src')
-      video.load()
-    }
-  }, [src, effective])
-
-  const subSelect = subs.length ? (
-    <label className="flex items-center gap-2 text-sm text-zinc-300">
-      <select
-        value={opt?.id ?? ''}
-        onChange={(e) => {
-          const next = subs.find((o) => o.id === e.target.value)
-          setSubId(next ? next.id : '')
-          if (next) setSubLang(next.lang)
-        }}
-        aria-label="Subtítulos"
-        className="h-9 min-w-0 flex-1 rounded-lg border border-white/10 bg-zinc-900 px-2 text-zinc-100 outline-none"
-      >
-        <option value="">Sin subtítulos</option>
-        {subs.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  ) : null
-
-  // Reproductor propio (libmedia): reproduce el archivo original (MKV, AC3/DTS) sin pasar por <video>
-  if (direct) {
-    return (
-      <div className="space-y-2">
-        <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-          <LibmediaPlayer
-            src={streamProxyUrl(direct)}
-            ext={extOf(filename)}
-            subs={subs}
-            lang={subLang}
-            memoKey={subKey}
-            onMemo={setSubMemo}
-            resumeKey={resumeKey}
-            onSubChange={onSubChange}
-          />
-        </Suspense>
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-2">
-      <div className="relative -mx-4 aspect-video bg-black sm:mx-0 sm:overflow-hidden sm:rounded-2xl">
-        {src ? (
-          <video
-            ref={ref}
-            controls
-            playsInline
-            autoPlay
-            preload="metadata"
-            onError={() => setFailed(true)}
-            className="size-full"
-          >
-            {subUrl ? <track key={subUrl} kind="subtitles" src={subUrl} srcLang={opt?.lang} label={opt?.label ?? ''} default /> : null}
-          </video>
-        ) : (
-          <div className="flex size-full items-center justify-center gap-2 text-sm text-zinc-400">
-            <Spinner /> Preparando streaming…
-          </div>
-        )}
-        {failed ? (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80 p-6 text-center text-sm">
-            <p>El navegador no puede reproducir este formato.</p>
-            <p className="text-xs text-zinc-400">
-              {effective === 'direct' && (hls || hlsLoading)
-                ? 'Prueba la versión transcodificada o un reproductor externo.'
-                : 'Prueba con un reproductor externo (VLC, Infuse…).'}
-            </p>
-          </div>
-        ) : null}
-      </div>
-      {subSelect}
-      {hls || hlsLoading ? (
-        <div className="flex gap-2">
-          <Chip active={effective === 'hls'} onClick={() => setMode('hls')}>
-            <Tv className="mr-1 inline size-3.5" /> Transcodificado
-          </Chip>
-          <Chip active={effective === 'direct'} onClick={() => setMode('direct')}>
-            Original
-          </Chip>
-        </div>
-      ) : null}
-    </div>
-  )
 }
 
 function ExternalActions({ url, subUrl }: { url: string; subUrl?: string }) {

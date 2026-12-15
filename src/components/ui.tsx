@@ -201,11 +201,17 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
 export function TopBar({
   title,
   back,
+  backTo,
+  onBack,
   right,
   children,
 }: {
   title?: ReactNode
   back?: boolean
+  /** Ruta a la que volver (si no, se vuelve en el historial) */
+  backTo?: string
+  /** Acción propia de "volver" (tiene prioridad sobre backTo) */
+  onBack?: () => void
   right?: ReactNode
   children?: ReactNode
 }) {
@@ -215,7 +221,7 @@ export function TopBar({
       <div className="flex h-14 items-center gap-1 px-2">
         {back ? (
           <button
-            onClick={() => (history.length > 1 ? navigate(-1) : navigate('/'))}
+            onClick={() => (onBack ? onBack() : backTo ? navigate(backTo) : history.length > 1 ? navigate(-1) : navigate('/'))}
             className="flex size-11 items-center justify-center rounded-full active:bg-zinc-800"
             aria-label="Volver"
           >
@@ -233,6 +239,11 @@ export function TopBar({
 }
 
 /** Bottom sheet modal sencillo. */
+/** Nombres sin espacios (House.Of.The.Dragon.mkv): punto de corte invisible tras . _ - / para partir por palabra. */
+export function breakable(text: string): string {
+  return text.replace(/([._\-/])/g, '$1\u200B')
+}
+
 export function Sheet({
   open,
   onClose,
@@ -277,7 +288,9 @@ export function Sheet({
         <div className="sticky top-0 z-10 bg-zinc-900 px-5 pt-3 pb-2">
           <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-zinc-700 sm:hidden" />
           <div className="flex items-start gap-3">
-            <h2 className="min-w-0 flex-1 pt-1.5 text-base font-semibold">{title}</h2>
+            <h2 className="min-w-0 flex-1 break-words pt-1.5 text-base font-semibold">
+              {typeof title === 'string' ? breakable(title) : title}
+            </h2>
             <button
               onClick={onClose}
               className="-mr-2 flex size-9 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 active:bg-zinc-700"
@@ -287,7 +300,7 @@ export function Sheet({
             </button>
           </div>
         </div>
-        <div className="px-5">{children}</div>
+        <div className="min-w-0 overflow-x-hidden px-5">{children}</div>
       </div>
     </div>,
     document.body,
@@ -316,16 +329,16 @@ export function SheetAction({
       onClick={onClick}
       disabled={disabled || loading}
       className={cn(
-        'flex w-full items-center gap-4 rounded-xl px-2 py-3 text-left active:bg-zinc-800 disabled:opacity-40',
+        'flex w-full min-w-0 items-center gap-4 rounded-xl px-2 py-3 text-left active:bg-zinc-800 disabled:opacity-40',
         danger ? 'text-red-400' : 'text-zinc-100',
       )}
     >
       <span className="flex size-6 items-center justify-center">
         {loading ? <Loader2 className="size-5 animate-spin" /> : icon}
       </span>
-      <span className="flex-1">
-        <span className="block">{children}</span>
-        {hint ? <span className="block text-xs text-zinc-500">{hint}</span> : null}
+      <span className="min-w-0 flex-1 overflow-hidden">
+        <span className="block break-words">{typeof children === 'string' ? breakable(children) : children}</span>
+        {hint ? <span className="block break-words text-xs text-zinc-500">{breakable(hint)}</span> : null}
       </span>
     </button>
   )
@@ -386,7 +399,8 @@ export function Segmented<T extends string>({
 }
 
 /** Selector Películas / Series compacto (con icono), igual en Biblioteca y Explorar. */
-export function MediaTypeSelect({
+/** Botón de dos estados Películas / Series: muestra el tipo actual y al pulsarlo cambia al otro. */
+export function MediaTypeToggle({
   value,
   onChange,
 }: {
@@ -394,20 +408,16 @@ export function MediaTypeSelect({
   onChange: (t: 'movie' | 'series') => void
 }) {
   const Icon = value === 'movie' ? Film : Tv
+  const label = value === 'movie' ? 'Películas' : 'Series'
   return (
-    <label className="relative inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500/15 pr-2 pl-2.5 text-sm font-medium text-emerald-300 active:bg-emerald-500/25">
+    <button
+      type="button"
+      onClick={() => onChange(value === 'movie' ? 'series' : 'movie')}
+      aria-label={`Tipo: ${label}. Pulsa para cambiar`}
+      className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-sm font-semibold text-zinc-950 shadow-sm active:bg-emerald-400"
+    >
       <Icon className="size-4" />
-      {value === 'movie' ? 'Películas' : 'Series'}
-      <ChevronDown className="size-4 opacity-70" />
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value as 'movie' | 'series')}
-        aria-label="Tipo"
-        className="absolute inset-0 cursor-pointer opacity-0"
-      >
-        <option value="movie">Películas</option>
-        <option value="series">Series</option>
-      </select>
-    </label>
+      {label}
+    </button>
   )
 }

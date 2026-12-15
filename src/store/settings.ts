@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { persist, type PersistStorage, type StorageValue } from 'zustand/middleware'
+import { idb } from './idb'
 
 export type FileSelection = 'videos' | 'all'
 export type Player = 'browser' | 'vlc' | 'infuse' | 'outplayer' | 'mx' | 'nplayer'
@@ -83,6 +84,29 @@ interface SettingsState {
   logout: () => void
 }
 
+/** Ajustes en IndexedDB como objetos (sin convertir a texto). Migra lo que hubiera en localStorage. */
+const idbSettingsStorage: PersistStorage<SettingsState> = {
+  getItem: async (name) => {
+    const saved = await idb.get<StorageValue<SettingsState> | string>(name)
+    if (typeof saved === 'string') {
+      // Versión anterior: se guardó como texto JSON. Se convierte a objeto y se reescribe.
+      const value = JSON.parse(saved) as StorageValue<SettingsState>
+      await idb.set(name, value)
+      return value
+    }
+    if (saved !== undefined) return saved
+    const legacy = localStorage.getItem(name)
+    if (legacy === null) return null
+    const value = JSON.parse(legacy) as StorageValue<SettingsState>
+    await idb.set(name, value)
+    localStorage.removeItem(name)
+    return value
+  },
+  // El estado incluye funciones (acciones) que IndexedDB no puede clonar: se guardan solo los datos, como objeto
+  setItem: (name, value) => idb.set(name, JSON.parse(JSON.stringify(value)) as StorageValue<SettingsState>),
+  removeItem: (name) => idb.del(name),
+}
+
 export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
@@ -129,6 +153,7 @@ export const useSettings = create<SettingsState>()(
     {
       name: 'rdmm-settings',
       version: 2,
+      storage: idbSettingsStorage,
     },
   ),
 )

@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { Star, Users, HardDrive, Plus, Info, Zap, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, EllipsisVertical } from 'lucide-react'
+import { useQueries } from '@tanstack/react-query'
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Star, Users, HardDrive, Plus, Zap, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, EllipsisVertical } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
-import { type RdTorrent } from '../api/realdebrid'
+import { rd, type RdTorrent } from '../api/realdebrid'
 import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
 import { useSettings, type StreamSort } from '../store/settings'
-import { useSeriesLibrary, type LibraryEpisode } from '../hooks/seriesLibrary'
-import { useCastHash } from '../hooks/cast'
-import { cn, isActiveStatus, STATUS_LABEL } from '../lib/utils'
-import { Button, CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar } from '../components/ui'
+import { useSeriesLibrary, useSeriesCastEpisodes, useSeriesTorrents, type LibraryEpisode } from '../hooks/seriesLibrary'
+import { useCastHash, useUncast } from '../hooks/cast'
+import { cancelOfflineDownload, useOfflineProgress } from '../offline/store'
+import { cn, formatBytes, isActiveStatus, STATUS_LABEL } from '../lib/utils'
+import { CastBadge, CenterSpinner, Chip, EmptyState, ErrorBox, Sheet, SheetAction, SortSelect, Spinner, StatusBadge, TopBar, breakable } from '../components/ui'
 
 type SortKey = StreamSort
 /** Resultado que RD suele bloquear: nombre típico de bloqueo y sin caché en RD. */
@@ -17,7 +19,8 @@ const QUALITIES = ['4K', '1080p', '720p', 'SD', '?']
 
 export default function TitlePage() {
   const { type = 'movie', id = '' } = useParams() as { type: MediaType; id: string }
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
+  const location = useLocation()
   const meta = useMeta(type, id)
 
   const seasons = useMemo(() => {
@@ -26,7 +29,10 @@ export default function TitlePage() {
     return [...set].sort((a, b) => a - b)
   }, [meta.data])
 
-  const season = Number(params.get('s')) || seasons[0] || 1
+  // La temporada elegida se recuerda por serie: si la URL no la trae, se usa la última elegida
+  const seasonKey = `rdmm-season-${id}`
+  const rememberedSeason = Number(localStorage.getItem(seasonKey)) || 0
+  const season = Number(params.get('s')) || (seasons.includes(rememberedSeason) ? rememberedSeason : 0) || seasons[0] || 1
   const episode = Number(params.get('e')) || 0
   // Episodios que tienes en tu biblioteca (torrent por episodio o pack con todos los capítulos)
   const libraryEpisodes = useSeriesLibrary(id)
@@ -35,18 +41,8 @@ export default function TitlePage() {
     navigate(`/play/${lib.hash}/${lib.fileId}?imdb=${encodeURIComponent(`${id}:${season}:${ep}`)}`)
 
   // Episodios enviados a DMM Cast ("temporada:episodio") para marcarlos en la lista
-  const castHistory = useSettings((st) => st.castHistory)
-  const castedEpisodes = useMemo(() => {
-    const set = new Set<string>()
-    for (const c of castHistory) {
-      if (c.imdbId !== id) continue
-      for (const k of c.keys) {
-        const [, s2, e2] = k.split(':')
-        if (s2 && e2) set.add(`${Number(s2)}:${Number(e2)}`)
-      }
-    }
-    return set
-  }, [castHistory, id])
+  const offlineItems = useSettings((st) => st.offline)
+  const castedEpisodes = useSeriesCastEpisodes(id)
   const episodes = useMemo(
     () => (meta.data?.videos ?? []).filter((v) => v.season === season).sort((a, b) => a.episode - b.episode),
     [meta.data, season],
@@ -56,12 +52,29 @@ export default function TitlePage() {
   const m = meta.data
 
   // Elegir episodio (o volver a la lista) añade una entrada al historial: el botón volver regresa a la lista de episodios
-  const setSE = (s: number, e = 0, push = false) =>
-    setParams(e ? { s: String(s), e: String(e) } : { s: String(s) }, { replace: !push })
+  // "Atrás": desde un capítulo vuelve a la serie; desde la serie, a la pantalla de origen (Biblioteca o Explorar)
+  const backFromTitle = () => {
+    if (params.get('e')) {
+      navigate(
+        { pathname: location.pathname, search: `?s=${params.get('s') ?? season}` },
+        { state: location.state },
+      )
+    } else {
+      navigate((location.state as { from?: string } | null)?.from ?? '/')
+    }
+  }
+  const setSE = (s: number, e = 0, push = false) => {
+    localStorage.setItem(seasonKey, String(s))
+    // Se conserva el origen de la ficha (state) para que "Atrás" siga llevando a Biblioteca o Explorar
+    navigate(
+      { pathname: location.pathname, search: `?${new URLSearchParams(e ? { s: String(s), e: String(e) } : { s: String(s) })}` },
+      { replace: !push, state: location.state },
+    )
+  }
 
   return (
     <>
-      <TopBar back title={m?.name ?? ''} />
+      <TopBar back onBack={backFromTitle} title={m?.name ?? ''} />
       {meta.isPending ? (
         <CenterSpinner />
       ) : meta.error || !m ? (
@@ -129,6 +142,10 @@ export default function TitlePage() {
                   episodes={episodes}
                   onPick={(e) => setSE(season, e, true)}
                   casted={(e) => castedEpisodes.has(`${season}:${e}`)}
+                  downloaded={(e) => {
+                    const lib = libraryEpisodes.get(`${season}:${e}`)
+                    return !!lib && !!offlineItems[`${lib.hash}|${lib.fileId}`]
+                  }}
                   inLibrary={(e) => libraryEpisodes.get(`${season}:${e}`)}
                   onPlay={(e, lib) => playEpisode(e, lib)}
                 />
@@ -154,6 +171,14 @@ export default function TitlePage() {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+const EP_RE = /s\d{1,2}[ ._-]?e\d{1,3}/i
+/** Pack: el addon devuelve el episodio buscado dentro de un torrent con más episodios. Devuelve el nombre del pack. */
+function packName(r: TorrentResult, isEpisode: boolean): string | null {
+  if (!isEpisode || !r.filename) return null
+  const name = r.title.split(' · ')[0]
+  return !EP_RE.test(name) && EP_RE.test(r.filename) ? name : null
+}
+
 function Description({ text }: { text: string }) {
   const [open, setOpen] = useState(false)
   return (
@@ -167,6 +192,7 @@ function EpisodeList({
   episodes,
   onPick,
   casted,
+  downloaded,
   inLibrary,
   onPlay,
 }: {
@@ -174,6 +200,8 @@ function EpisodeList({
   onPick: (ep: number) => void
   /** Episodio enviado a DMM Cast (según sus claves tt:temporada:episodio). */
   casted: (ep: number) => boolean
+  /** Episodio descargado para ver sin conexión. */
+  downloaded: (ep: number) => boolean
   /** Archivo del episodio en tu biblioteca, si lo tienes. */
   inLibrary: (ep: number) => LibraryEpisode | undefined
   onPlay: (ep: number, lib: LibraryEpisode) => void
@@ -198,6 +226,9 @@ function EpisodeList({
                     <p className="text-xs text-zinc-500">{new Date(e.released).toLocaleDateString('es')}</p>
                   ) : null}
                   {casted(e.episode) ? <CastBadge /> : null}
+                  {downloaded(e.episode) ? (
+                    <HardDrive className="size-3.5 text-emerald-400" aria-label="Disponible sin conexión" />
+                  ) : null}
                 </div>
               </div>
             </button>
@@ -269,9 +300,31 @@ function Streams({
 }) {
   const { data, isPending, error, refetch } = useStreams(type, streamId)
   const library = useLibraryHashes()
+  // Ficheros seleccionados de los torrents que ya tienes (los que aún no tienes no se pueden saber)
+  const libraryMatches = useMemo(
+    () => (data ?? []).map((r) => library.get(r.hash.toLowerCase())).filter((t): t is RdTorrent => !!t),
+    [data, library],
+  )
+  const libraryInfos = useQueries({
+    queries: libraryMatches.map((t) => ({
+      queryKey: ['library', 'torrent-info', t.id],
+      queryFn: () => rd.torrentInfo(t.id),
+      staleTime: 10 * 60_000,
+    })),
+  })
+  const fileCounts = new Map<string, string>()
+  const librarySizes = new Map<string, string>()
+  libraryMatches.forEach((t, i) => {
+    const info = libraryInfos[i]?.data
+    if (!info) return
+    const selected = info.files.filter((f) => f.selected)
+    fileCounts.set(t.hash.toLowerCase(), `${selected.length}/${info.files.length}`)
+    librarySizes.set(t.hash.toLowerCase(), formatBytes(selected.reduce((a, f) => a + f.bytes, 0)))
+  })
   const add = useAddHash()
   const cast = useCastHash()
   const navigate = useNavigate()
+  const location = useLocation()
   const play = (r: TorrentResult) => {
     const p = new URLSearchParams({ name, imdb: streamId })
     if (isEpisode && r.filename) p.set('f', r.filename)
@@ -280,6 +333,7 @@ function Streams({
   const castEnabled = useSettings((s) => s.castEnabled)
   const castHistory = useSettings((s) => s.castHistory)
   const castHashes = useMemo(() => new Set(castHistory.map((c) => c.hash)), [castHistory])
+  const uncast = useUncast()
   // Calidad y orden se guardan en los ajustes para no perderlos al volver
   const savedQuality = useSettings((s) => s.streamQuality)
   const sort = useSettings((s) => s.streamSort)
@@ -287,7 +341,15 @@ function Streams({
   const setQuality = (q: string | null) => updateSettings({ streamQuality: q })
   const setSort = (v: SortKey) => updateSettings({ streamSort: v })
   const [picked, setPicked] = useState<TorrentResult | null>(null)
-  const [toDelete, setToDelete] = useState<RdTorrent | null>(null)
+  // Eliminar cancela las descargas sin conexión en curso de ese torrent (clave "hash|archivo") y borra directamente
+  const offlineActive = useOfflineProgress((st) => st.active)
+  const deleteNow = async (t: RdTorrent) => {
+    const keys = Object.keys(offlineActive).filter(
+      (k) => !offlineActive[k].error && k.toLowerCase().startsWith(`${t.hash.toLowerCase()}|`),
+    )
+    await Promise.all(keys.map((k) => cancelOfflineDownload(k).catch(() => undefined)))
+    del.mutate([t.id])
+  }
   const del = useDeleteTorrents()
   const available = useMemo(() => QUALITIES.filter((q) => data?.some((r) => r.quality === q)), [data])
   // Si este título no tiene la calidad guardada, se muestran todas (sin olvidar la preferencia)
@@ -308,10 +370,55 @@ function Streams({
     )
   const words = useMemo(() => text.toLowerCase().split(/\s+/).filter(Boolean), [text])
 
-  const [onlyRd, setOnlyRd] = useState(false)
-  const hasCached = (data ?? []).some((r) => r.cachedHint)
-  // Con el flag activo, los bloqueados no cuentan ni se muestran
-  const shown = useMemo(() => (data ?? []).filter((r) => !onlyRd || r.cachedHint), [data, onlyRd])
+  // Fuente de los torrents: todos, en caché de RD, o solo los que ya tienes en tu Real-Debrid
+  // El filtro de fuente se recuerda al volver a entrar
+  const [sourceFilter, setSourceFilterState] = useState<'all' | 'rd' | 'lib'>(
+    () => (localStorage.getItem('rdmm-source-filter') as 'all' | 'rd' | 'lib' | null) ?? 'all',
+  )
+  const setSourceFilter = (v: 'all' | 'rd' | 'lib') => {
+    localStorage.setItem('rdmm-source-filter', v)
+    setSourceFilterState(v)
+  }
+  // Torrents de tu Real-Debrid de esta serie (de la temporada elegida), para el filtro En biblioteca
+  const seasonOfStream = isEpisode ? Number(streamId.split(':')[1]) : undefined
+  const episodeOfStream = isEpisode ? Number(streamId.split(':')[2]) : undefined
+  const seriesRows: TorrentResult[] = useSeriesTorrents(imdbId)
+    // En la pantalla de un episodio, solo los torrents que contienen ese episodio
+    .filter((st) =>
+      seasonOfStream === undefined ||
+      (episodeOfStream !== undefined
+        ? st.files.has(`${seasonOfStream}:${episodeOfStream}`)
+        : [...st.files.keys()].some((k) => k.startsWith(`${seasonOfStream}:`))),
+    )
+    .map((st) => {
+      const text = st.torrent.filename
+      const quality = /2160|4k|uhd/i.test(text) ? '4K' : /1080/.test(text) ? '1080p' : /720/.test(text) ? '720p' : /480|576|sd\b|dvd/i.test(text) ? 'SD' : '?'
+      const rankOf: Record<string, number> = { '4K': 4, '1080p': 3, '720p': 2, SD: 1 }
+      const qualityRank = rankOf[quality] ?? 0
+      const bytes = st.info ? st.info.files.filter((f) => f.selected).reduce((a, f) => a + f.bytes, 0) : st.torrent.bytes
+      return {
+        hash: st.torrent.hash.toLowerCase(),
+        title: text,
+        filename: undefined,
+        quality,
+        qualityRank,
+        seeders: 0,
+        size: bytes,
+        sizeLabel: formatBytes(bytes),
+        source: '',
+        languages: '',
+        cachedHint: false,
+      }
+    })
+  const shown = useMemo(() => {
+    if (sourceFilter === 'rd') return (data ?? []).filter((r) => r.cachedHint)
+    if (sourceFilter === 'lib') {
+      const inSources = (data ?? []).filter((r) => library.get(r.hash))
+      const hashes = new Set(inSources.map((r) => r.hash.toLowerCase()))
+      return [...inSources, ...seriesRows.filter((r) => !hashes.has(r.hash))]
+    }
+    return data ?? []
+  }, [data, sourceFilter, library, seriesRows])
   const list = useMemo(() => {
     const out = shown.filter((r) => {
       if (quality && r.quality !== quality) return false
@@ -338,21 +445,17 @@ function Streams({
     <section className="pt-3">
       <div className="flex items-center justify-between px-4 pb-2">
         <div className="flex items-center gap-5">
-          {hasCached ? (
-            <button
-              role="switch"
-              aria-checked={onlyRd}
-              aria-label="Mostrar solo los que están en caché de RD"
-              onClick={() => setOnlyRd(!onlyRd)}
-              className="flex shrink-0 items-center gap-1.5 text-xs text-zinc-400"
+          <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value as 'all' | 'rd' | 'lib')}
+              aria-label="Fuente de los torrents"
+              className="h-9 rounded-lg bg-zinc-900 px-2.5 text-xs text-zinc-300 outline-none active:bg-zinc-800"
             >
-              RD
-              <span className={`relative h-5 w-8 rounded-full transition ${onlyRd ? 'bg-emerald-500' : 'bg-zinc-700'}`}>
-                <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow transition-all ${onlyRd ? 'left-[14px]' : 'left-0.5'}`} />
-              </span>
-            </button>
-          ) : null}
-          <h3 className="text-sm font-medium text-zinc-400">
+              <option value="all">Todos</option>
+              <option value="rd">En RD</option>
+              <option value="lib">En biblioteca</option>
+            </select>
+          <h3 className="text-xs font-medium text-zinc-400">
             Torrents{' '}
             {data ? (
               <span className="text-zinc-600">
@@ -361,11 +464,13 @@ function Streams({
             ) : null}
           </h3>
         </div>
+        <div className="flex items-center gap-2">
         <SortSelect
           value={sort}
           options={(Object.keys(SORT_LABEL) as SortKey[]).map((id) => ({ id, label: SORT_LABEL[id] }))}
           onChange={setSort}
         />
+        </div>
       </div>
       {available.length > 1 ? (
         <div className="flex items-center gap-3 px-4 pb-3">
@@ -420,47 +525,40 @@ function Streams({
           {list.map((r) => {
             const inLib = library.get(r.hash)
             const loading = pendingHash === r.hash
+            const pack = packName(r, isEpisode)
             return (
               <li key={r.hash} className="rounded-2xl bg-zinc-900 p-3">
                 <div className="flex items-start gap-2">
-                  <div className="block min-w-0 flex-1 text-left">
+                  <div
+                    className={cn('block min-w-0 flex-1 text-left', inLib && 'cursor-pointer')}
+                    onClick={() =>
+                      inLib && navigate(`/torrent/${inLib.id}`, { state: { from: location.pathname + location.search } })
+                    }
+                  >
                   <p
                     className="line-clamp-3 text-[13px] leading-snug break-words text-zinc-200"
                   >
-                    {r.title}
+                    {breakable(pack ?? r.title)}
                   </p>
+                  {pack ? (
+                    <p className="mt-0.5 break-words text-xs text-zinc-400">
+                      Episodio: {breakable(r.filename ?? '')} · {r.sizeLabel}
+                    </p>
+                  ) : null}
+                  {fileCounts.get(r.hash.toLowerCase()) ? (
+                    <p className="mt-0.5 text-xs text-zinc-400">
+                      {fileCounts.get(r.hash.toLowerCase())} ficheros seleccionados
+                    </p>
+                  ) : null}
                   </div>
-                  {isEpisode && r.filename ? (
+                  {inLib || (isEpisode && r.filename) ? (
                     <button
                       onClick={() => setPicked(r)}
-                      aria-label="Opciones del episodio"
+                      aria-label="Más opciones"
                       className="flex size-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 active:bg-zinc-800"
                     >
                       <EllipsisVertical className="size-4" />
                     </button>
-                  ) : null}
-                  {r.cachedHint || inLib ? (
-                    <div className="flex shrink-0 items-start gap-1">
-                      {r.cachedHint ? (
-                        <span
-                          title="En caché de Real-Debrid"
-                          aria-label="En caché de Real-Debrid"
-                          className="flex size-7 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400"
-                        >
-                          <Zap className="size-4" />
-                        </span>
-                      ) : null}
-                      {inLib ? (
-                        <button
-                          onClick={() => setToDelete(inLib)}
-                          aria-label="Borrar torrent"
-                          title="Borrar torrent"
-                          className="flex size-7 items-center justify-center rounded-lg bg-red-500/15 text-red-400 active:bg-red-500/25"
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      ) : null}
-                    </div>
                   ) : null}
                 </div>
                 <div className="mt-2 flex items-center justify-between gap-2">
@@ -468,9 +566,9 @@ function Streams({
                 <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-200">
                 {r.quality}
                 </span>
-                {r.sizeLabel ? (
+                {r.sizeLabel && !pack ? (
                 <span className="flex items-center gap-1">
-                <HardDrive className="size-3" /> {r.sizeLabel}
+                <HardDrive className="size-3" /> {librarySizes.get(r.hash.toLowerCase()) ?? r.sizeLabel}
                 </span>
                 ) : null}
                 <span className="flex items-center gap-1">
@@ -479,8 +577,8 @@ function Streams({
                 {r.source ? <span>{r.source}</span> : null}
                 {r.languages ? <span>{r.languages}</span> : null}
                 </p>
-                {inLib || castHashes.has(r.hash) ? (
-                <div className="flex shrink-0 justify-end gap-1.5">
+                {r.cachedHint || inLib || castHashes.has(r.hash) ? (
+                <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
                 {inLib && inLib.status !== 'downloaded' ? (
                 isActiveStatus(inLib.status) ? (
                 <span className="rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-400">
@@ -491,27 +589,43 @@ function Streams({
                 )
                 ) : null}
                 {castHashes.has(r.hash) ? <CastBadge /> : null}
+                {r.cachedHint ? (
+                <span className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-400">
+                <Zap className="size-3" /> En RD
+                </span>
+                ) : null}
                 </div>
                 ) : null}
                 </div>
                 <div className="mt-3 flex gap-2 border-t border-white/5 pt-3">
                   <CardAction icon={<Play className="size-4" />} label="Ver" onClick={() => play(r)} />
-                  {castEnabled ? (
+                  {castHashes.has(r.hash) ? (
+                    <CardAction
+                      tone="violetSoft"
+                      icon={<Cast className="size-4" />}
+                      label="Quitar"
+                      disabled={uncast.isPending}
+                      onClick={() => {
+                        const record = castHistory.find((c) => c.hash === r.hash)
+                        if (record) uncast.mutate(record)
+                      }}
+                    />
+                  ) : castEnabled ? (
                     <CardAction
                       tone="violet"
                       icon={castingHash === r.hash ? <Spinner className="size-4 text-violet-300" /> : <Cast className="size-4" />}
                       label="Cast"
-                      disabled={cast.isPending || castHashes.has(r.hash)}
+                      disabled={cast.isPending}
                       onClick={() => doCast(r)}
                     />
                   ) : null}
                   {inLib ? (
                     <>
                       <CardAction
-                        tone="green"
-                        icon={<Info className="size-4" />}
-                        label="Detalle"
-                        onClick={() => navigate(`/torrent/${inLib.id}`)}
+                        tone="red"
+                        icon={<Trash2 className="size-4" />}
+                        label="Eliminar"
+                        onClick={() => void deleteNow(inLib)}
                       />
                     </>
                   ) : (
@@ -532,12 +646,11 @@ function Streams({
       )}
 
       <Sheet open={!!picked} onClose={() => setPicked(null)} title={<span className="line-clamp-2 break-words">{picked?.title}</span>}>
-        {picked && isEpisode && picked.filename ? (
+        {picked ? (
           <div className="pb-2">
-            {castEnabled ? (
+            {isEpisode && picked.filename && castEnabled ? (
               <SheetAction
                 icon={<Cast className="size-5" />}
-                hint={picked.filename}
                 onClick={() => {
                   doCast(picked, picked.filename)
                   setPicked(null)
@@ -546,37 +659,32 @@ function Streams({
                 Enviar solo este episodio a DMM Cast
               </SheetAction>
             ) : null}
-            <SheetAction
-              icon={<ListVideo className="size-5" />}
-              hint={picked.filename}
-              onClick={() => {
-                add.mutate({ hash: picked.hash, name, onlyFilename: picked.filename })
-                setPicked(null)
-              }}
-            >
-              Añadir solo este episodio
-            </SheetAction>
+            {isEpisode && picked.filename ? (
+              <SheetAction
+                icon={<ListVideo className="size-5" />}
+                onClick={() => {
+                  add.mutate({ hash: picked.hash, name, onlyFilename: picked.filename })
+                  setPicked(null)
+                }}
+              >
+                Añadir solo este episodio
+              </SheetAction>
+            ) : null}
+            {library.get(picked.hash) ? (
+              <SheetAction
+                icon={<Trash2 className="size-5" />}
+                danger
+                onClick={() => {
+                  const t = library.get(picked.hash)
+                  setPicked(null)
+                  if (t) void deleteNow(t)
+                }}
+              >
+                Eliminar de Real-Debrid
+              </SheetAction>
+            ) : null}
           </div>
         ) : null}
-      </Sheet>
-      <Sheet open={!!toDelete} onClose={() => setToDelete(null)} title="¿Borrar de Real-Debrid?">
-        <p className="text-sm break-words text-zinc-400">{toDelete?.filename}</p>
-        {toDelete && castHashes.has(toDelete.hash.toLowerCase()) ? (
-          <p className="mt-2 text-xs text-amber-300">Está enviado a DMM Cast: dejará de reproducirse en Stremio.</p>
-        ) : null}
-        <div className="mt-5 flex gap-2">
-          <Button className="flex-1" onClick={() => setToDelete(null)}>
-            Cancelar
-          </Button>
-          <Button
-            variant="danger"
-            className="flex-1"
-            loading={del.isPending}
-            onClick={() => toDelete && del.mutate([toDelete.id], { onSettled: () => setToDelete(null) })}
-          >
-            Borrar
-          </Button>
-        </div>
       </Sheet>
     </section>
   )
@@ -587,6 +695,8 @@ const TONES = {
   violet: 'bg-violet-500/15 text-violet-300 active:bg-violet-500/25',
   green: 'bg-emerald-500/15 text-emerald-400 active:bg-emerald-500/25',
   red: 'bg-red-500/10 text-red-400 active:bg-red-500/20',
+  redStrong: 'bg-red-500/25 text-red-300 active:bg-red-500/35',
+  violetSoft: 'border border-red-500/30 bg-violet-500/15 text-red-400 active:bg-violet-500/25',
 }
 
 function CardAction({

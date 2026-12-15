@@ -16,7 +16,7 @@ export default function FuentesPage() {
         onChange={(v) => setParams(v === 'descargas' ? { tab: 'descargas' } : {}, { replace: true })}
         options={[
           { id: 'archivos', label: 'Archivos' },
-          { id: 'descargas', label: 'Descargas' },
+          { id: 'descargas', label: 'Historial' },
         ]}
       />
     </div>

@@ -1,11 +1,11 @@
 import { useDeferredValue, useMemo, useState, type ReactNode } from 'react'
 import { Download, Search, X, RefreshCw, Trash2, Play, Copy, Share2, Tv } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 import { rd, type RdDownload } from '../api/realdebrid'
 import { useClearDownloads, useDeleteDownload, useDownloads } from '../hooks/rd'
-import { useSettings } from '../store/settings'
 import { toast } from '../store/toast'
-import { rdDate, copyText, formatBytes, playerUrl, shareOrCopy, timeAgo, cn } from '../lib/utils'
+import { rdDate, copyText, formatBytes, shareOrCopy, timeAgo, cn } from '../lib/utils'
 import { Button, CenterSpinner, EmptyState, ErrorBox, Sheet, SheetAction, Spinner, TopBar } from '../components/ui'
 import { SwipeRow } from '../components/SwipeRow'
 
@@ -118,7 +118,7 @@ export default function DownloadsPage({ header }: { header?: ReactNode } = {}) {
 }
 
 function DownloadSheet({ d, onClose }: { d: RdDownload | null; onClose: () => void }) {
-  const player = useSettings((s) => s.player)
+  const navigate = useNavigate()
   const del = useDeleteDownload()
   const transcode = useQuery({
     queryKey: ['transcode', d?.id],
@@ -134,9 +134,15 @@ function DownloadSheet({ d, onClose }: { d: RdDownload | null; onClose: () => vo
     <Sheet open={!!d} onClose={onClose} title={<span className="line-clamp-2 break-words">{d?.filename}</span>}>
       {d ? (
         <div className="pb-2">
-          <a href={playerUrl(player, d.download)} target="_blank" rel="noreferrer" className={linkCls}>
+          <button
+            onClick={() => {
+              onClose()
+              navigate(`/reproducir?u=${encodeURIComponent(d.download)}&name=${encodeURIComponent(d.filename)}`)
+            }}
+            className={linkCls}
+          >
             <Play className="size-5" /> Reproducir
-          </a>
+          </button>
           {d.streamable ? (
             <a
               href={hls}

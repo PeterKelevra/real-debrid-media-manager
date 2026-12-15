@@ -239,17 +239,53 @@ export async function imdbFromOriginalName(original: string): Promise<string | n
  * Título de una biblioteca a partir del nombre del torrent. Solo acepta una coincidencia
  * exacta (título normalizado y año si el nombre lo trae) y única; si no, devuelve null.
  */
-export async function identifyTorrentName(name: string): Promise<MetaPreview | null> {
-  const clean = name.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ')
-  const title = clean.split(/\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|[[(]/i)[0].trim()
-  if (!title) return null
-  const year = clean.match(/\b((?:19|20)\d{2})\b/)?.[1]
-  const found = await searchCatalog(title)
-  const hits = new Map<string, MetaPreview>()
-  for (const m of found) {
-    if (normTitle(m.name) !== normTitle(title)) continue
-    if (year && !(m.releaseInfo ?? '').startsWith(year)) continue
-    hits.set(`${m.type}:${m.id}`, m)
+/** Distancia de edición entre dos textos (para títulos con una letra distinta, p. ej. Resurreccion / Resurrection). */
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+    }
+    prev = cur
   }
-  return hits.size === 1 ? [...hits.values()][0] : null
+  return prev[b.length]
+}
+
+/** Mismo título salvo una letra en títulos largos; los cortos deben coincidir exactamente. */
+function sameTitle(catalogName: string, wanted: string): boolean {
+  const a = normTitle(catalogName)
+  const b = normTitle(wanted)
+  if (a === b) return true
+  return b.length >= 12 && editDistance(a, b) <= 1
+}
+
+const VIDEO_EXT = /\.(mkv|mp4|avi|m4v|mov|ts|wmv)$/i
+const EPISODE_PATH = /s\d{1,2}[ ._-]?e\d{1,3}|\b\d{1,2}x\d{2,3}\b|\bcap[ ._-]?\d{2,4}\b/i
+
+/**
+ * Identifica un torrent por nombre con coincidencia exacta. Si el nombre no basta,
+ * prueba con los nombres de sus archivos de vídeo; si esos traen episodios, solo acepta series.
+ */
+export async function identifyTorrentName(name: string, files: string[] = []): Promise<MetaPreview | null> {
+  const titleOf = (n: string) => {
+    const clean = n.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ')
+    return clean.split(/\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[[(]/i)[0].trim()
+  }
+  const year = name.replace(/[._]+/g, ' ').match(/\b((?:19|20)\d{2})\b/)?.[1]
+  const hasEpisodes = files.some((f) => EPISODE_PATH.test(f))
+  const names = [name, ...files.filter((f) => VIDEO_EXT.test(f)).map((f) => f.split('/').pop() ?? f)]
+  const titles = [...new Set(names.map(titleOf).filter(Boolean))].slice(0, 3)
+  for (const title of titles) {
+    const found = await searchCatalog(title)
+    const hits = new Map<string, MetaPreview>()
+    for (const m of found) {
+      if (!sameTitle(m.name, title)) continue
+      if (year && !(m.releaseInfo ?? '').startsWith(year)) continue
+      if (hasEpisodes && m.type !== 'series') continue
+      hits.set(`${m.type}:${m.id}`, m)
+    }
+    if (hits.size === 1) return [...hits.values()][0]
+  }
+  return null
 }

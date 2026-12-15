@@ -2,7 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryCache, QueryClient, MutationCache } from '@tanstack/react-query'
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
-import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
+import { idbQueryPersister } from './store/queryPersister'
 import { RdError } from './api/realdebrid'
 import { useSettings } from './store/settings'
 import { toast } from './store/toast'
@@ -29,14 +29,14 @@ const queryClient = new QueryClient({
   },
 })
 
-const persister = createSyncStoragePersister({ storage: window.localStorage, key: 'rdmm-cache' })
-
+// Los ajustes se leen de IndexedDB: se espera a tenerlos antes de pintar (si no, el token parecería vacío)
+void useSettings.persist.rehydrate().then(() =>
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={{
-        persister,
+        persister: idbQueryPersister,
         maxAge: 24 * 60 * 60_000,
         dehydrateOptions: {
           // Persistimos biblioteca, cuenta y metadatos para que la app abra al instante
@@ -49,4 +49,4 @@ createRoot(document.getElementById('root')!).render(
       <App />
     </PersistQueryClientProvider>
   </StrictMode>,
-)
+))

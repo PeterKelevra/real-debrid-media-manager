@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { Star, Cast, Film, Tv } from 'lucide-react'
 import type { MetaPreview } from '../api/catalog'
 import { useSettings } from '../store/settings'
@@ -25,8 +25,14 @@ export function PosterCard({
   className?: string
 }) {
   const [broken, setBroken] = useState(false)
+  const here = useLocation()
   return (
-    <Link to={`/title/${m.type}/${m.id}`} onClick={onPick} className={cn('block active:opacity-70', className)}>
+    <Link
+      to={`/title/${m.type}/${m.id}`}
+      state={{ from: here.pathname + here.search }}
+      onClick={onPick}
+      className={cn('block active:opacity-70', className)}
+    >
       <div className="relative aspect-[2/3] overflow-hidden rounded-xl bg-zinc-900">
         {m.poster && !broken ? (
           <img src={m.poster} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover" />
