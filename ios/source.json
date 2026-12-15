@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.4.1",
+          "buildVersion": "121",
+          "date": "2026-12-15",
+          "localizedDescription": "Al pulsar Biblioteca se abre siempre el listado, no la última película o serie vista",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.4.1/RDManager-1.4.1.ipa",
+          "size": 19858160,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4",
           "buildVersion": "119",
           "date": "2026-12-15",
