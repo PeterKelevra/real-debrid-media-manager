@@ -3,7 +3,7 @@ import SwiftUI
 /// Fuentes: Archivos (torrents de Real-Debrid) y Descargas (enlaces generados).
 struct FuentesView: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case archivos = "Archivos", descargas = "Descargas"
+        case archivos = "Archivos", descargas = "Historial"
         var id: String { rawValue }
     }
 
@@ -17,6 +17,7 @@ struct FuentesView: View {
                 case .descargas: RDDownloadsView()
                 }
             }
+            .contentMargins(.top, 0, for: .scrollContent)
             .safeAreaInset(edge: .top) {
                 Picker("Fuente", selection: $tab) {
                     ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }

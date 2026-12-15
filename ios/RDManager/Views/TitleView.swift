@@ -25,6 +25,19 @@ struct EpisodeRoute: Hashable {
     let episode: Int
 }
 
+/// Fuente de los torrents: todos, en caché de RD, o solo los que ya tienes en tu Real-Debrid.
+enum SourceFilter: String, CaseIterable, Identifiable {
+    case all, cached, library
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return "Todos"
+        case .cached: return "En RD"
+        case .library: return "En biblioteca"
+        }
+    }
+}
+
 /// Vídeo a reproducir desde la ficha.
 struct PlayTarget: Identifiable {
     let id = UUID()
@@ -53,14 +66,31 @@ struct TitleView: View {
     @State private var sourcesError: String?
     /// Torrents de Real-Debrid por hash (para saber cuáles ya están en la biblioteca)
     @State private var library: [String: RDTorrent] = [:]
-    @State private var onlyRd = false
-    @State private var quality: String?
+    /// Ficheros seleccionados/total y tamaño de los seleccionados (suma), de los torrents que ya tienes (hash en minúsculas)
+    @State private var fileCounts: [String: (text: String, size: String)] = [:]
+    /// Filtro de fuente recordado (Todos / En RD / En biblioteca)
+    @AppStorage("sourceFilter") private var sourceFilter: SourceFilter = .all
+    /// Último filtro de calidad elegido (se recuerda al volver a entrar)
+    @AppStorage("streamQuality") private var qualityRaw = ""
+    private var quality: String? {
+        get { qualityRaw.isEmpty ? nil : qualityRaw }
+        nonmutating set { qualityRaw = newValue ?? "" }
+    }
+    /// Calidad guardada solo si este título la tiene; si no, se muestran todas
+    private var activeQuality: String? {
+        guard let q = quality, availableQualities.contains(q) else { return nil }
+        return q
+    }
+    @ObservedObject private var offline = OfflineStore.shared
     @State private var text = ""
     @AppStorage("streamSort") private var sortRaw = SourceSort.quality.rawValue
     @State private var picked: TorrentResult?
-    @State private var toDelete: RDTorrent?
+    /// Torrents de tu Real-Debrid de esta serie (identificados o enviados a Cast)
+    @State private var seriesTorrents: [SeriesTorrent] = []
     /// Episodios de esta serie que tienes en tu Real-Debrid ("temporada:episodio")
-    @State private var libraryEpisodes: [String: LibraryEpisodeRef] = [:]
+    private var libraryEpisodes: [String: LibraryEpisodeRef] { SeriesLibrary.episodeFiles(seriesTorrents) }
+    /// Episodios enviados a Cast (los de torrents enviados que contienen el capítulo)
+    private var castEpisodeSet: Set<String> { SeriesLibrary.castEpisodes(seriesTorrents) }
     @State private var detailTorrent: RDTorrent?
     @State private var playTarget: PlayTarget?
     @State private var message: String?
@@ -104,7 +134,34 @@ struct TitleView: View {
     private var words: [String] { text.lowercased().split(whereSeparator: \.isWhitespace).map(String.init) }
 
     /// Torrents tras los filtros de RD y texto (la calidad se aplica en `listed`).
-    private var shown: [TorrentResult] { onlyRd ? sources.filter(\.cachedHint) : sources }
+    /// Torrents de tu Real-Debrid de esta serie (de la temporada elegida) como filas de la lista
+    private var seriesRows: [TorrentResult] {
+        seriesTorrents
+            .filter { st in
+                // En la pantalla de un episodio, solo los torrents que contienen ese episodio
+                if let season, let episode { return st.episodes.keys.contains("\(season):\(episode)") }
+                guard let season else { return true }
+                return st.episodes.keys.contains { $0.hasPrefix("\(season):") }
+            }
+            .map { st in
+                let (quality, rank) = Sources.parseQuality(st.torrent.filename)
+                return TorrentResult(hash: st.torrent.hash.lowercased(), title: st.torrent.filename, filename: nil,
+                                     quality: quality, qualityRank: rank, seeders: 0, size: Double(st.selectedBytes),
+                                     sizeLabel: "", source: "", languages: "", cachedHint: false)
+            }
+    }
+
+    private var shown: [TorrentResult] {
+        switch sourceFilter {
+        case .all: return sources
+        case .cached: return sources.filter(\.cachedHint)
+        case .library:
+            // En biblioteca: los torrents que tienes en tu Real-Debrid, aunque el addon no los devuelva
+            let inSources = sources.filter { library[$0.hash.lowercased()] != nil }
+            let hashes = Set(inSources.map { $0.hash.lowercased() })
+            return inSources + seriesRows.filter { !hashes.contains($0.hash) }
+        }
+    }
 
     private var availableQualities: [String] {
         ["4K", "1080p", "720p", "SD"].filter { q in sources.contains { $0.quality == q } }
@@ -112,7 +169,7 @@ struct TitleView: View {
 
     private var listed: [TorrentResult] {
         let filtered = shown.filter { r in
-            if let quality, r.quality != quality { return false }
+            if let activeQuality, r.quality != activeQuality { return false }
             if words.isEmpty { return true }
             let hay = "\(r.title) \(r.filename ?? "") \(r.source) \(r.languages)".lowercased()
             return words.allSatisfy { hay.contains($0) }
@@ -152,25 +209,18 @@ struct TitleView: View {
         }
         .themed()
         .task { await load() }
+        .task {
+            // Las marcas de Cast salen de lo que DMM tiene: al abrir una serie se sincroniza si DMM Cast está activo
+            if isSeries && castEnabled && !isEpisodeScreen { await cast.sync() }
+        }
         .task { await loadLibrary() }
         .task { await loadSeriesLibrary() }
         .task(id: streamId ?? "") { await loadSources() }
+        .task(id: sources.count) { await loadFileCounts() }
         .sheet(item: $picked) { r in
             optionsSheet(r)
                 .presentationDetents([.height(420)])
                 .presentationDragIndicator(.visible)
-        }
-        .confirmationDialog(
-            "¿Borrar de Real-Debrid?",
-            isPresented: Binding(get: { toDelete != nil }, set: { if !$0 { toDelete = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("Borrar", role: .destructive) {
-                if let t = toDelete { Task { await deleteTorrent(t) } }
-            }
-            Button("Cancelar", role: .cancel) {}
-        } message: {
-            Text(toDelete?.filename ?? "")
         }
         .sheet(item: $detailTorrent) { t in
             NavigationStack {
@@ -242,12 +292,13 @@ struct TitleView: View {
                             chip("T\(s)", active: s == season) {
                                 season = s
                                 episode = nil
+                                UserDefaults.standard.set(s, forKey: seasonKey)
                             }
                         }
                     }
                 }
                 if let episode {
-                    HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("T\(season ?? 0) · E\(episode)")
                                 .font(.caption)
@@ -256,21 +307,9 @@ struct TitleView: View {
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(2)
                         }
-                        Spacer()
-                        if let ref = libraryEpisodes[episodeKey(episode)] {
-                            playButton(ref, episode: episode, label: true)
-                        }
-                        Button("Episodios") {
-                            if isEpisodeScreen {
-                                dismiss()
-                            } else {
-                                self.episode = nil
-                            }
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(Theme.accent)
                     }
                     .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
                 } else {
                     VStack(spacing: 0) {
@@ -294,6 +333,23 @@ struct TitleView: View {
                                             if isCasted(e.episode) {
                                                 CastBadgeView()
                                             }
+                                            if isDownloaded(e.episode) {
+                                                Image(systemName: "internaldrive.fill")
+                                                    .font(.caption)
+                                                    .foregroundStyle(Theme.accent)
+                                                    .accessibilityLabel("Disponible sin conexión")
+                                            }
+                                        }
+                                        // Una barra por cada descarga en curso de este episodio
+                                        ForEach(downloadsOf(episodeNumber: e.episode)) { d in
+                                            HStack(spacing: 6) {
+                                                ProgressView(value: d.progress)
+                                                    .tint(Theme.accent)
+                                                Text("\(d.paused ? "En pausa" : "Descargando") \(Int(d.progress * 100))%")
+                                                    .monospacedDigit()
+                                            }
+                                            .font(.caption2)
+                                            .foregroundStyle(Theme.accent)
                                         }
                                     }
                                     Spacer()
@@ -345,8 +401,33 @@ struct TitleView: View {
 
     /// El episodio está enviado a DMM Cast (su clave es tt:temporada:episodio).
     private func isCasted(_ episodeNumber: Int) -> Bool {
-        let key = "\(meta.id):\(season ?? 0):\(episodeNumber)"
-        return cast.records.contains { $0.keys.contains(key) }
+        let key = "\(season ?? 0):\(episodeNumber)"
+        return castEpisodeSet.contains(key) || cast.castedEpisodes(for: meta.id).contains(key)
+    }
+
+    /// Descarga en curso de un archivo de este torrent (clave "hash|fileId").
+    private func downloadOf(_ hash: String) -> RunningDownload? {
+        let prefix = hash.lowercased() + "|"
+        return offline.running.first { $0.key.lowercased().hasPrefix(prefix) && $0.error == nil }
+    }
+
+    /// Todas las descargas en curso de este episodio: pueden venir de torrents distintos del mismo capítulo.
+    private func downloadsOf(episodeNumber: Int) -> [RunningDownload] {
+        let hashes = Set(seriesTorrents.map { $0.torrent.hash.lowercased() })
+        let ref = libraryEpisodes[episodeKey(episodeNumber)]
+        return offline.running.filter { d in
+            guard d.error == nil else { return false }
+            if let ref, d.key == ref.progressKey { return true }
+            let hash = String(d.key.lowercased().split(separator: "|").first ?? "")
+            guard hashes.contains(hash), let p = SeriesLibrary.parse(d.title) else { return false }
+            return p.season == (season ?? 0) && p.episode == episodeNumber
+        }
+    }
+
+    /// El episodio está descargado para ver sin conexión (su archivo está en tu Real-Debrid).
+    private func isDownloaded(_ episodeNumber: Int) -> Bool {
+        guard let ref = libraryEpisodes[episodeKey(episodeNumber)] else { return false }
+        return offline.saved(ref.progressKey) != nil
     }
 
     private static let dateFormatter: ISO8601DateFormatter = {
@@ -361,16 +442,22 @@ struct TitleView: View {
     private var sourcesSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 12) {
-                if sources.contains(where: \.cachedHint) {
-                    Toggle(isOn: $onlyRd) {
-                        Text("RD").font(.caption).foregroundStyle(Theme.textSecondary)
+                Menu {
+                    Picker("Fuente", selection: $sourceFilter) {
+                        ForEach(SourceFilter.allCases) { Text($0.label).tag($0) }
                     }
-                    .toggleStyle(.switch)
-                    .fixedSize()
-                    .tint(Theme.accent)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(sourceFilter.label).font(.subheadline)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    }
+                    .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
                 }
                 Text("Torrents\(sources.isEmpty ? "" : " (\(listed.count)\(listed.count != shown.count ? " de \(shown.count)" : ""))")")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                 Spacer()
                 Menu {
                     Picker("Orden", selection: $sortRaw) {
@@ -382,14 +469,17 @@ struct TitleView: View {
                         Image(systemName: "chevron.up.chevron.down").font(.caption2)
                     }
                     .foregroundStyle(Theme.accent)
+                    .padding(.horizontal, 10)
+                    .frame(height: 32)
+                    .background(Theme.card, in: RoundedRectangle(cornerRadius: 10))
                 }
             }
             if availableQualities.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
-                        chip("Todas", active: quality == nil) { quality = nil }
+                        chip("Todas", active: activeQuality == nil) { quality = nil }
                         ForEach(availableQualities, id: \.self) { q in
-                            chip(q, active: quality == q) { quality = q }
+                            chip(q, active: activeQuality == q) { quality = q }
                         }
                     }
                 }
@@ -433,16 +523,41 @@ struct TitleView: View {
         }
     }
 
+    /// Pack: el addon devuelve el episodio buscado dentro de un torrent con más episodios. Devuelve el nombre del pack.
+    private func packName(_ r: TorrentResult) -> String? {
+        guard isSeries, let fn = r.filename else { return nil }
+        let re = #"s\d{1,2}[ ._-]?e\d{1,3}"#
+        let name = r.title.components(separatedBy: " · ").first ?? r.title
+        guard name.range(of: re, options: [.regularExpression, .caseInsensitive]) == nil,
+              fn.range(of: re, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        return name
+    }
+
     private func torrentCard(_ r: TorrentResult) -> some View {
         let inLib = library[r.hash.lowercased()]
         let casted = cast.records.contains { $0.hash == r.hash.lowercased() }
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 8) {
-                Text(r.title.wrapFriendly)
-                    .font(.subheadline)
-                    .lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if isSeries, r.filename != nil {
+                Group {
+                    if let inLib {
+                        // Tocar el título de un torrent que ya tienes abre su detalle
+                        Button {
+                            detailTorrent = inLib
+                        } label: {
+                            Text((packName(r) ?? r.title).wrapFriendly)
+                                .font(.subheadline)
+                                .lineLimit(3)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text((packName(r) ?? r.title).wrapFriendly)
+                            .font(.subheadline)
+                            .lineLimit(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                if inLib != nil || (isSeries && r.filename != nil) {
                     Button {
                         picked = r
                     } label: {
@@ -453,27 +568,18 @@ struct TitleView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Opciones del episodio")
+                    .accessibilityLabel("Más opciones")
                 }
-                if r.cachedHint {
-                    Image(systemName: "bolt.fill")
-                        .foregroundStyle(Theme.accent)
-                        .frame(width: 28, height: 28)
-                        .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                        .accessibilityLabel("En caché de Real-Debrid")
-                }
-                if let inLib {
-                    Button {
-                        toDelete = inLib
-                    } label: {
-                        Image(systemName: "trash")
-                            .foregroundStyle(.red)
-                            .frame(width: 28, height: 28)
-                            .background(Color.red.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Borrar torrent")
-                }
+            }
+            if let counts = fileCounts[r.hash.lowercased()] {
+                Text("\(counts.text) ficheros seleccionados")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if let fn = r.filename, packName(r) != nil {
+                Text("Episodio: \(fn) · \(r.sizeLabel)")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
             }
             HStack(spacing: 8) {
                 Text(r.quality)
@@ -481,15 +587,28 @@ struct TitleView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 6))
-                if !r.sizeLabel.isEmpty { Text(r.sizeLabel) }
+                if packName(r) == nil {
+                    // En tu biblioteca: suma de los ficheros seleccionados; si no, el tamaño del addon
+                    let size = fileCounts[r.hash.lowercased()]?.size ?? r.sizeLabel
+                    if !size.isEmpty { Text(size) }
+                }
                 Label("\(r.seeders)", systemImage: "person.fill")
                 if !r.source.isEmpty { Text(r.source).lineLimit(1) }
                 if !r.languages.isEmpty { Text(r.languages).lineLimit(1) }
             }
             .font(.caption)
             .foregroundStyle(Theme.textSecondary)
-            if (inLib != nil && inLib?.status != "downloaded") || casted {
+            if r.cachedHint || (inLib != nil && inLib?.status != "downloaded") || casted || downloadOf(r.hash) != nil {
                 HStack(spacing: 6) {
+                    Spacer(minLength: 0)
+                    if let d = downloadOf(r.hash) {
+                        Text("\(d.paused ? "En pausa" : "Descargando") \(Int(d.progress * 100))%")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                    }
                     if let inLib, inLib.status != "downloaded" {
                         Text("\(statusLabel(inLib.status)) \(Int(inLib.progress))%")
                             .font(.caption2.weight(.medium))
@@ -499,18 +618,37 @@ struct TitleView: View {
                             .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
                     }
                     if casted { CastBadgeView() }
+                    if r.cachedHint {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bolt.fill")
+                            Text("En RD")
+                        }
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+                    }
                 }
             }
             HStack(spacing: 8) {
                 actionButton("Ver", icon: "play.fill", tone: .neutral) { Task { await play(r) } }
-                if castEnabled {
-                    actionButton("Cast", icon: "", tone: .violet, disabled: casted, cast: true) {
+                if casted {
+                    actionButton("Quitar", icon: "", tone: .violetSoft, cast: true) {
+                        Task {
+                            if let record = cast.records.first(where: { $0.hash == r.hash.lowercased() }) {
+                                await cast.remove(record)
+                            }
+                        }
+                    }
+                } else if castEnabled {
+                    actionButton("Cast", icon: "", tone: .violet, cast: true) {
                         Task { await sendToCast(r) }
                     }
                 }
                 if inLib != nil {
-                    actionButton("Detalle", icon: "info.circle", tone: .green) {
-                        detailTorrent = inLib
+                    actionButton("Eliminar", icon: "trash", tone: .danger) {
+                        if let inLib { Task { await deleteNow(inLib) } }
                     }
                 } else {
                     actionButton("Añadir", icon: "plus", tone: .solid) { Task { await add(r) } }
@@ -521,14 +659,14 @@ struct TitleView: View {
         .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private enum Tone { case neutral, violet, green, solid }
+    private enum Tone { case neutral, violet, green, solid, danger, violetSoft }
 
     private func actionButton(_ title: String, icon: String, tone: Tone, disabled: Bool = false, cast: Bool = false,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if cast {
-                    CastIcon(size: 14, color: .white)
+                    CastIcon(size: 14, color: tone == .violetSoft ? .red : .white)
                 } else if !icon.isEmpty {
                     Image(systemName: icon)
                 }
@@ -537,8 +675,14 @@ struct TitleView: View {
             .font(.footnote.weight(.medium))
             .frame(maxWidth: .infinity)
             .frame(height: 38)
-            .foregroundStyle(tone == .solid ? Color.black : Color.white)
+            .foregroundStyle(tone == .solid ? Color.black : (tone == .violetSoft ? Color.red : Color.white))
             .background(background(for: tone), in: RoundedRectangle(cornerRadius: 10))
+            .overlay {
+                if tone == .violetSoft {
+                    RoundedRectangle(cornerRadius: 10).stroke(Color.red.opacity(0.3), lineWidth: 1)
+                }
+            }
+
         }
         .buttonStyle(.plain)
         .disabled(disabled || working)
@@ -551,6 +695,8 @@ struct TitleView: View {
         case .violet: return Color.purple.opacity(0.35)
         case .green: return Theme.accent.opacity(0.2)
         case .solid: return Theme.accent
+        case .danger: return Color.red.opacity(0.2)
+        case .violetSoft: return Color.purple.opacity(0.35)
         }
     }
 
@@ -582,6 +728,7 @@ struct TitleView: View {
     // MARK: - Hoja de opciones de un torrent (al pulsar en el título)
 
     /// Opciones extra de un episodio de un pack (las demás están como botones en la tarjeta).
+    /// Más opciones de un torrent: episodios de un pack y eliminar de tu Real-Debrid.
     private func optionsSheet(_ r: TorrentResult) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(r.title.wrapFriendly)
@@ -591,18 +738,22 @@ struct TitleView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 12)
             Divider()
-            if let fn = r.filename {
+            if let fn = r.filename, isSeries {
                 if castEnabled {
                     sheetRow("tv", "Enviar solo este episodio a DMM Cast") { Task { await sendToCast(r, onlyFilename: fn) } }
                 }
                 sheetRow("list.bullet", "Añadir solo este episodio") { Task { await add(r, onlyFilename: fn) } }
+            }
+            if let lib = library[r.hash.lowercased()] {
+                sheetRow("trash", "Eliminar de Real-Debrid", danger: true) { Task { await deleteNow(lib) } }
             }
             Spacer(minLength: 0)
         }
         .padding(.bottom, 16)
     }
 
-    private func sheetRow(_ icon: String, _ title: String, action: @escaping () -> Void) -> some View {
+    private func sheetRow(_ icon: String, _ title: String, danger: Bool = false, disabled: Bool = false,
+                          action: @escaping () -> Void) -> some View {
         Button {
             picked = nil
             Task { @MainActor in
@@ -613,16 +764,19 @@ struct TitleView: View {
             HStack(spacing: 14) {
                 Image(systemName: icon)
                     .frame(width: 24)
-                    .foregroundStyle(Theme.textSecondary)
+                    .foregroundStyle(danger ? Color.red : Theme.textSecondary)
                 Text(title)
+                    .foregroundStyle(danger ? Color.red : Color.primary)
                 Spacer()
             }
             .font(.body)
             .padding(.horizontal, 20)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .opacity(disabled ? 0.4 : 1)
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
     }
 
     // MARK: - Acciones
@@ -692,8 +846,13 @@ struct TitleView: View {
         }
     }
 
+    /// Borra de Real-Debrid sin preguntar; antes cancela las descargas sin conexión en curso de ese torrent.
+    private func deleteNow(_ t: RDTorrent) async {
+        OfflineStore.shared.cancelDownloads(hash: t.hash)
+        await deleteTorrent(t)
+    }
+
     private func deleteTorrent(_ t: RDTorrent) async {
-        toDelete = nil
         await run("Borrando…") {
             try await RealDebridAPI.shared.deleteTorrent(id: t.id)
             await loadLibrary()
@@ -722,8 +881,9 @@ struct TitleView: View {
     private func load() async {
         do {
             detail = try await Cinemeta.shared.meta(type: meta.type, id: meta.id)
-            if isSeries, season == nil {
-                season = seasons.first
+            if isSeries, season == nil, !isEpisodeScreen {
+                let remembered = UserDefaults.standard.integer(forKey: seasonKey)
+                season = seasons.contains(remembered) ? remembered : seasons.first
             }
         } catch {
             errorText = error.localizedDescription
@@ -735,12 +895,35 @@ struct TitleView: View {
         library = Dictionary(torrents.map { ($0.hash.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
     }
 
+    /// Cuenta los ficheros seleccionados de los torrents de la lista que ya están en tu Real-Debrid.
+    private func loadFileCounts() async {
+        let hashes = Set(sources.map { $0.hash.lowercased() })
+        for (hash, torrent) in library where hashes.contains(hash) && fileCounts[hash] == nil {
+            guard let info = try? await RealDebridAPI.shared.torrentInfo(id: torrent.id) else { continue }
+            let selected = info.files.filter { $0.selected == 1 }
+            let bytes = selected.reduce(Int64(0)) { $0 + $1.bytes }
+            fileCounts[hash] = (
+                text: "\(selected.count)/\(info.files.count)",
+                size: ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            )
+        }
+    }
+
+    private var seasonKey: String { "series.season.\(meta.id)" }
+
     private func loadSeriesLibrary() async {
         guard isSeries else { return }
         let torrents = (try? await RealDebridAPI.shared.torrents()) ?? []
-        libraryEpisodes = await SeriesLibrary.episodes(imdbId: meta.id, torrents: torrents,
-                                                       identified: LibraryIndex.shared.identified,
-                                                       casts: CastStore.shared.records)
+        seriesTorrents = await SeriesLibrary.load(imdbId: meta.id, torrents: torrents,
+                                                  identified: LibraryIndex.shared.identified,
+                                                  casts: CastStore.shared.records)
+        // Tamaño y número de ficheros de cada torrent de la serie
+        for st in seriesTorrents {
+            fileCounts[st.torrent.hash.lowercased()] = (
+                text: "\(st.selectedCount)/\(st.totalCount)",
+                size: ByteCountFormatter.string(fromByteCount: st.selectedBytes, countStyle: .file)
+            )
+        }
     }
 
     private func loadSources() async {

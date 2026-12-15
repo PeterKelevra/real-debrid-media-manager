@@ -191,7 +191,7 @@ struct BibliotecaView: View {
                 .padding(.vertical, 8)
             }
             .safeAreaInset(edge: .top, spacing: 0) { header }
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: LibraryRoute.self) { route in
                 switch route {
                 case .torrent(let t):
@@ -212,8 +212,12 @@ struct BibliotecaView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 16) {
-            MediaTypeMenu(selection: Binding(get: { type }, set: { typeRaw = $0.rawValue }))
+        VStack(spacing: 12) {
+            HStack {
+                Text("Biblioteca").font(.title2.weight(.bold))
+                Spacer()
+                MediaTypeToolbarMenu(selection: Binding(get: { type }, set: { typeRaw = $0.rawValue }))
+            }
             HStack(spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Theme.textSecondary)
@@ -246,7 +250,8 @@ struct BibliotecaView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
         .background(Theme.background)
     }
 
@@ -282,6 +287,7 @@ struct BibliotecaView: View {
             errorText = error.localizedDescription
             return
         }
+        CastStore.shared.pruneCasts(keeping: Set(torrents.map { $0.hash.lowercased() }))
         await index.identify(torrents, casts: CastStore.shared.records)
         await loadInfos()
     }

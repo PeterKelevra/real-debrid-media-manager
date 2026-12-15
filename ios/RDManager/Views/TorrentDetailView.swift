@@ -68,6 +68,7 @@ struct TorrentDetailView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .tint(Theme.accent)
+                                .frame(maxWidth: .infinity, minHeight: 40)
                                 .disabled(busy)
                             }
                             if let record = castRecord(info), let url = CastStore.stremioURL(record) {
@@ -82,9 +83,19 @@ struct TorrentDetailView: View {
                                 }
                                 .buttonStyle(.bordered)
                                 .tint(.secondary)
+                                .frame(maxWidth: .infinity, minHeight: 40)
                             }
                         }
                         .buttonBorderShape(.roundedRectangle(radius: 12))
+                    }
+                    if let record = castRecord(info) {
+                        Button(role: .destructive) {
+                            Task { await cast.remove(record) }
+                        } label: {
+                            Label("Quitar de DMM Cast", systemImage: "xmark.circle")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
                     }
                     if let castMessage {
                         Text(castMessage).font(.caption).foregroundStyle(Theme.textSecondary)
@@ -532,7 +543,8 @@ struct TorrentDetailView: View {
         defer { busy = false }
         castMessage = nil
         do {
-            switch try await CastStore.shared.cast(info: info, imdbId: imdbId) {
+            // Se envía con el id de la serie identificada en Biblioteca (si no, DMM adivina otro)
+            switch try await CastStore.shared.cast(info: info, imdbId: imdbId ?? meta?.id) {
             case .done:
                 castMessage = "Enviado a DMM Cast. Ya aparece en Stremio."
             case .needImdb:

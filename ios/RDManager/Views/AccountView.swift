@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Cuenta: datos de Real-Debrid y cerrar sesión (con confirmación).
 struct AccountView: View {
@@ -9,6 +10,10 @@ struct AccountView: View {
     @State private var confirmLogout = false
     @AppStorage("castEnabled") private var castEnabled = false
     @ObservedObject private var cast = CastStore.shared
+    @State private var exportFile: URL?
+    @State private var showExport = false
+    @State private var showImporter = false
+    @State private var assignmentsText: String?
 
     var body: some View {
         NavigationStack {
@@ -45,6 +50,28 @@ struct AccountView: View {
                         if let torrentCount {
                             LabeledContent("Torrents", value: "\(torrentCount)")
                         }
+                    }
+                    Section {
+                        HStack(spacing: 12) {
+                            Button { exportAssignments() } label: {
+                                Label("Exportar", systemImage: "square.and.arrow.up")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            Button { showImporter = true } label: {
+                                Label("Importar", systemImage: "square.and.arrow.down")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .tint(Theme.accent)
+                        if let assignmentsText {
+                            Text(assignmentsText).font(.caption).foregroundStyle(Theme.textSecondary)
+                        }
+                    } header: {
+                        Text("Asignaciones de biblioteca")
+                    } footer: {
+                        Text("Títulos que has asociado a mano a tus torrents. Sirven para copiarlas entre la app y la web.")
                     }
                     Section {
                         Link("Renovar premium", destination: URL(string: "https://real-debrid.com/premium")!)
@@ -91,7 +118,14 @@ struct AccountView: View {
                     Text("RD Media Manager · uso personal")
                 }
             }
+            .contentMargins(.top, 0, for: .scrollContent)
             .themed()
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+                importAssignments(result)
+            }
+            .sheet(isPresented: $showExport) {
+                if let exportFile { ShareSheet(items: [exportFile]) }
+            }
             .task { await load() }
             .refreshable { await load() }
             .confirmationDialog("¿Cerrar sesión?", isPresented: $confirmLogout, titleVisibility: .visible) {
@@ -100,6 +134,37 @@ struct AccountView: View {
             } message: {
                 Text("Se borrará el token de este dispositivo. Tus torrents en Real-Debrid no se tocan.")
             }
+        }
+    }
+
+    /// Escribe las asignaciones a mano en un JSON temporal y abre la hoja de compartir.
+    private func exportAssignments() {
+        let file = LibraryIndex.AssignmentFile(version: 1, assignments: LibraryIndex.shared.exportedAssignments())
+        guard let data = try? JSONEncoder().encode(file) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("asignaciones-biblioteca.json")
+        do {
+            try data.write(to: url, options: .atomic)
+            exportFile = url
+            showExport = true
+            assignmentsText = "\(file.assignments.count) asignaciones exportadas"
+        } catch {
+            assignmentsText = error.localizedDescription
+        }
+    }
+
+    /// Lee un JSON exportado (de la app o de la web) y aplica sus asignaciones.
+    private func importAssignments(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let file = try JSONDecoder().decode(LibraryIndex.AssignmentFile.self, from: Data(contentsOf: url))
+            Task {
+                let count = await LibraryIndex.shared.importAssignments(file.assignments)
+                assignmentsText = "\(count) asignaciones importadas"
+            }
+        } catch {
+            assignmentsText = "No se pudo importar: \(error.localizedDescription)"
         }
     }
 

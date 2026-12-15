@@ -19,6 +19,11 @@ final class LibraryIndex: ObservableObject {
             identified = saved
         }
         attempted = Set(d.stringArray(forKey: "library.attempted") ?? [])
+        // Cambió la lógica de identificación (nombres de archivo): los no identificados se reintentan una vez
+        if d.integer(forKey: "library.identifierVersion") < 2 {
+            attempted = attempted.intersection(identified.keys)
+            d.set(2, forKey: "library.identifierVersion")
+        }
         manual = Set(d.stringArray(forKey: "library.manual") ?? [])
         if let data = d.data(forKey: "library.files"),
            let saved = try? JSONDecoder().decode([String: MetaPreview].self, from: data) {
@@ -53,7 +58,11 @@ final class LibraryIndex: ObservableObject {
                 for t in batch {
                     let h = t.hash.lowercased()
                     let cast = castByHash[h]
-                    group.addTask { (h, await TorrentIdentifier.resolve(t.filename, cast: cast)) }
+                    group.addTask {
+                        // El contenido del torrent (nombres de sus archivos) también identifica la serie
+                        let files = (try? await RealDebridAPI.shared.torrentInfo(id: t.id))?.files.map(\.path) ?? []
+                        return (h, await TorrentIdentifier.resolve(t.filename, cast: cast, files: files))
+                    }
                 }
                 var out: [(String, MetaPreview?)] = []
                 for await r in group { out.append(r) }
@@ -73,6 +82,65 @@ final class LibraryIndex: ObservableObject {
         identified[h] = meta
         attempted.insert(h)
         manual.insert(h)
+        save()
+    }
+
+    /// Formato de exportación compartido con la web: clave (hash o hash|archivo), id, tipo y nombre.
+    struct AssignmentEntry: Codable {
+        let key: String
+        let id: String
+        let type: String
+        let label: String?
+    }
+
+    struct AssignmentFile: Codable {
+        let version: Int
+        let assignments: [AssignmentEntry]
+    }
+
+    /// Asignaciones hechas a mano: de torrent y de archivo.
+    func exportedAssignments() -> [AssignmentEntry] {
+        var out: [AssignmentEntry] = []
+        for h in manual {
+            guard let m = identified[h] else { continue }
+            out.append(AssignmentEntry(key: h, id: m.id, type: m.type.rawValue, label: m.name))
+        }
+        for (key, m) in fileIdentified {
+            out.append(AssignmentEntry(key: key, id: m.id, type: m.type.rawValue, label: m.name))
+        }
+        return out
+    }
+
+    /// Aplica asignaciones importadas. Busca cada título en Cinemeta; si no responde, usa el nombre guardado.
+    func importAssignments(_ entries: [AssignmentEntry]) async -> Int {
+        var count = 0
+        for e in entries {
+            let type = MediaType(rawValue: e.type) ?? .movie
+            let meta: MetaPreview
+            if let d = try? await Cinemeta.shared.meta(type: type, id: e.id) {
+                meta = MetaPreview(id: e.id, name: d.name, poster: d.poster, releaseInfo: d.releaseInfo,
+                                   imdbRating: d.imdbRating, type: type)
+            } else {
+                meta = MetaPreview(id: e.id, name: e.label ?? e.id, poster: nil, releaseInfo: nil,
+                                   imdbRating: nil, type: type)
+            }
+            let parts = e.key.split(separator: "|")
+            if parts.count == 2, let fileId = Int(parts[1]) {
+                assignFile(torrent: String(parts[0]), fileId: fileId, meta: meta)
+            } else {
+                assign(torrent: e.key, meta: meta)
+            }
+            count += 1
+        }
+        return count
+    }
+
+    /// Quita la identificación que vino de un envío a Cast con ese id (no toca las asignaciones manuales).
+    func clearCastIdentity(torrent hash: String, imdbId: String) {
+        let h = hash.lowercased()
+        guard !manual.contains(h), identified[h]?.id == imdbId else { return }
+        identified[h] = nil
+        attempted.remove(h)
         save()
     }
 

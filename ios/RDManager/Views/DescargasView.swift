@@ -1,16 +1,10 @@
 import SwiftUI
 
 /// Descargas en una sola lista: en curso (pausar, reanudar, reintentar) y guardadas para verlas sin conexión.
-/// Cualquier fila se borra deslizando; borrar pide confirmación, como en la web.
+/// Cualquier fila se borra deslizando y pulsando Borrar, sin confirmación, como en la web.
 struct DescargasView: View {
     @ObservedObject private var store = OfflineStore.shared
-    @State private var toRemove: Removal?
-
-    struct Removal: Identifiable {
-        let id: String
-        let title: String
-        let running: Bool
-    }
+    @ObservedObject private var index = LibraryIndex.shared
 
     private enum Row: Identifiable {
         case running(RunningDownload)
@@ -25,7 +19,9 @@ struct DescargasView: View {
     }
 
     private var rows: [Row] {
-        store.running.map(Row.running) + store.items.map(Row.saved)
+        // En curso primero; guardadas de la más reciente a la más antigua
+        store.running.map(Row.running)
+            + store.items.sorted { $0.createdAt > $1.createdAt }.map(Row.saved)
     }
 
     var body: some View {
@@ -35,33 +31,34 @@ struct DescargasView: View {
                     rowView(row)
                 }
             }
+            .contentMargins(.top, 0, for: .scrollContent)
             .overlay {
                 if rows.isEmpty {
                     ContentUnavailableView("Sin descargas", systemImage: "arrow.down.circle",
                                            description: Text("Guarda un archivo desde Biblioteca para verlo sin conexión."))
                 }
             }
-            .confirmationDialog(
-                toRemove?.running == true ? "¿Cancelar esta descarga?" : "¿Borrar este archivo?",
-                isPresented: Binding(get: { toRemove != nil }, set: { if !$0 { toRemove = nil } }),
-                titleVisibility: .visible
-            ) {
-                Button("Borrar", role: .destructive) { confirmRemoval() }
-                Button("Cancelar", role: .cancel) {}
-            } message: {
-                Text(toRemove?.title ?? "")
-            }
             .themed()
         }
+    }
+
+    /// Metadatos identificados del torrent o del archivo ("hash|fileId"), como en la biblioteca.
+    private func meta(_ key: String) -> MetaPreview? {
+        let k = key.lowercased()
+        let hash = String(k.split(separator: "|").first ?? "")
+        return index.fileIdentified[k] ?? index.identified[hash]
     }
 
     @ViewBuilder
     private func rowView(_ row: Row) -> some View {
         switch row {
         case .running(let d):
+            let m = meta(d.key)
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 12) {
-                    Text(d.title.wrapFriendly).lineLimit(2)
+                    PosterImage(url: m?.poster, cornerRadius: 6)
+                        .frame(width: 40)
+                    Text((m?.name ?? d.title).wrapFriendly).lineLimit(2)
                     Spacer(minLength: 0)
                     if d.error == nil {
                         Button {
@@ -103,7 +100,7 @@ struct DescargasView: View {
             }
             .swipeActions {
                 Button(role: .destructive) {
-                    toRemove = Removal(id: d.id, title: d.title, running: true)
+                    store.dismiss(d.id)
                 } label: {
                     Label("Borrar", systemImage: "trash")
                 }
@@ -112,30 +109,30 @@ struct DescargasView: View {
             NavigationLink {
                 PlayFileView(title: item.title, directURL: item.localURL, progressKey: "offline|\(item.id)")
             } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(item.title.wrapFriendly).lineLimit(2)
-                    Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
+                let m = meta(item.key)
+                HStack(alignment: .top, spacing: 12) {
+                    PosterImage(url: m?.poster, cornerRadius: 6)
+                        .frame(width: 56)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text((m?.name ?? item.title).wrapFriendly).lineLimit(2)
+                        if let year = m?.releaseInfo {
+                            Text(year)
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        Text("\(item.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))")
+                            .font(.caption)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
             }
             .swipeActions {
                 Button(role: .destructive) {
-                    toRemove = Removal(id: item.id, title: item.title, running: false)
+                    store.remove(item)
                 } label: {
                     Label("Borrar", systemImage: "trash")
                 }
             }
-        }
-    }
-
-    private func confirmRemoval() {
-        guard let r = toRemove else { return }
-        toRemove = nil
-        if r.running {
-            store.dismiss(r.id)
-        } else if let item = store.items.first(where: { $0.id == r.id }) {
-            store.remove(item)
         }
     }
 }

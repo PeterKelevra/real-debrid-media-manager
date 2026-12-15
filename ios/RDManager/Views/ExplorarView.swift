@@ -53,10 +53,12 @@ struct ExplorarView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if filtering { searchBody } else { catalogBody }
+                Group {
+                    if filtering { searchBody } else { catalogBody }
+                }
             }
             .safeAreaInset(edge: .top, spacing: 0) { header }
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MetaPreview.self) { TitleView(meta: $0) }
             .task(id: loadKey) { await reload() }
             .task(id: input) {
@@ -72,8 +74,12 @@ struct ExplorarView: View {
     // MARK: - Cabecera
 
     private var header: some View {
-        VStack(spacing: 16) {
-            MediaTypeMenu(selection: Binding(get: { type }, set: changeType))
+        VStack(spacing: 12) {
+            HStack {
+                Text("Explorar").font(.title2.weight(.bold))
+                Spacer()
+                MediaTypeToolbarMenu(selection: Binding(get: { type }, set: changeType))
+            }
             HStack(spacing: 8) {
                 filterBox("Listado", catalog.label) {
                     ForEach(CatalogID.allCases) { c in
@@ -110,7 +116,8 @@ struct ExplorarView: View {
             searchField
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
         .background(Theme.background)
     }
 
@@ -177,7 +184,9 @@ struct ExplorarView: View {
                 }
             }
         }
-        .padding(16)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
+        .padding(.top, 4)
         if loading { ProgressView().padding() }
         if let errorText { Text(errorText).foregroundStyle(.red).padding() }
         if !loading && items.isEmpty && errorText == nil {
@@ -203,7 +212,9 @@ struct ExplorarView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
+            .padding(.top, 4)
         }
     }
 

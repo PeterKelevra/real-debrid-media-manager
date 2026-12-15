@@ -88,6 +88,7 @@ final class OfflineStore: ObservableObject {
     func download(_ key: String) -> RunningDownload? { running.first { $0.key == key && $0.error == nil } }
 
     func start(key: String, title: String, link: String) async {
+        DownloadNotifier.shared.prepare()
         let tempId = UUID().uuidString
         running.append(RunningDownload(id: tempId, key: key, title: title, link: link, progress: 0, error: nil))
         do {
@@ -120,6 +121,7 @@ final class OfflineStore: ObservableObject {
         running.removeAll { $0.id == id }
         items.insert(item, at: 0)
         save()
+        DownloadNotifier.shared.notifyCompleted(title: item.title)
     }
 
     func fail(_ id: String, _ message: String) {
@@ -193,6 +195,14 @@ final class OfflineStore: ObservableObject {
         savePending()
         session.getAllTasks { tasks in
             for t in tasks where t.taskDescription?.hasPrefix(id) == true { t.cancel() }
+        }
+    }
+
+    /// Cancela las descargas en curso de un torrent (sus archivos "hash|fileId"). Las ya guardadas no se tocan.
+    func cancelDownloads(hash: String) {
+        let prefix = hash.lowercased() + "|"
+        for d in running where d.key.lowercased().hasPrefix(prefix) {
+            dismiss(d.id)
         }
     }
 

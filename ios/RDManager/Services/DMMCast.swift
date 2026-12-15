@@ -49,6 +49,18 @@ enum DMMCast {
     static let base = "https://debridmediamanager.com"
     static let setupURL = URL(string: "\(base)/stremio")!
 
+    /// Borra un envío de DMM (clave tt o tt:temporada:episodio del torrent).
+    static func deleteLink(key: String, hash: String) async throws {
+        guard let token = Keychain.loadToken() else { throw DMMCastError.noToken }
+        var req = URLRequest(url: URL(string: "\(base)/api/stremio/deletelink")!)
+        req.httpMethod = "POST"
+        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        let fields = ["imdbId": key, "hash": hash, "token": token]
+        req.httpBody = fields.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")" }
+            .joined(separator: "&").data(using: .utf8)
+        _ = try await URLSession.shared.data(for: req)
+    }
+
     /// Envía un torrent ya descargado en Real-Debrid. Si DMM no conoce el título, pide el id de IMDb.
     static func castLibrary(torrentId: String, hash: String, imdbId: String?) async throws -> DMMCastResponse {
         guard let token = Keychain.loadToken() else { throw DMMCastError.noToken }
@@ -173,18 +185,28 @@ final class CastStore: ObservableObject {
         switch try await DMMCast.castLibrary(torrentId: info.id, hash: info.hash, imdbId: imdbId) {
         case .needImdb:
             return .needImdb
-        case .done(let imdb, let mediaType, let season, let episode):
+        case .done(let imdb, _, let season, let episode):
+            // DMM puede devolver tt123:temporada:episodio: el registro usa el id base
+            let parts = imdb.split(separator: ":").map(String.init)
+            let baseId = parts.first ?? imdb
+            let s = season ?? (parts.count > 1 ? parts[1] : nil)
+            let e = episode ?? (parts.count > 2 ? parts[2] : nil)
             let selected = info.files.filter { $0.selected == 1 }.map(\.path)
             let record = CastRecord(
                 hash: info.hash.lowercased(),
-                imdbId: imdb,
+                imdbId: baseId,
                 title: info.filename,
-                keys: mediaType == "movie" ? [imdb] : Self.episodeKeys(imdb, paths: selected, season: season, episode: episode),
+                // Claves por episodio según los archivos (un pack tiene varios); sin SxxExx queda solo el id
+                keys: Self.episodeKeys(baseId, paths: selected, season: s, episode: e),
                 at: ISO8601DateFormatter().string(from: Date()),
                 size: info.bytes,
                 file: selected.count == 1 ? (selected[0] as NSString).lastPathComponent : nil
             )
-            records.removeAll { $0.hash == record.hash && $0.imdbId == imdb }
+            // Si este torrent se envió antes con otro id de IMDb, el envío antiguo se borra (DMM y aquí)
+            for old in records where old.hash == record.hash && old.imdbId != baseId {
+                for k in old.keys { try? await DMMCast.deleteLink(key: k, hash: old.hash) }
+            }
+            records.removeAll { $0.hash == record.hash }
             records.insert(record, at: 0)
             save()
             return .done(record)
@@ -205,6 +227,36 @@ final class CastStore: ObservableObject {
             }
         }
         return keys.isEmpty ? [imdb] : keys.sorted()
+    }
+
+    /// Episodios de una serie enviados a Cast, como "temporada:episodio" (normaliza claves con id completo).
+    func castedEpisodes(for imdbId: String) -> Set<String> {
+        var set = Set<String>()
+        for c in records where c.imdbId.split(separator: ":").first.map(String.init) == imdbId {
+            for k in c.keys {
+                let p = k.split(separator: ":")
+                if p.count >= 3, let s = Int(p[p.count - 2]), let e = Int(p[p.count - 1]) {
+                    set.insert("\(s):\(e)")
+                }
+            }
+        }
+        return set
+    }
+
+    /// Quita un envío: lo borra en DMM (cada clave) y de la lista de la app.
+    func remove(_ record: CastRecord) async {
+        for k in record.keys { try? await DMMCast.deleteLink(key: k, hash: record.hash) }
+        records.removeAll { $0.id == record.id }
+        save()
+        // Sin el envío, la identificación que vino de su id ya no vale: se vuelve a identificar por nombre
+        await MainActor.run { LibraryIndex.shared.clearCastIdentity(torrent: record.hash, imdbId: record.imdbId) }
+    }
+
+    /// Quita los envíos cuyo torrent ya no está en Real-Debrid. Solo se llama con la lista de torrents cargada.
+    func pruneCasts(keeping hashes: Set<String>) {
+        let before = records.count
+        records.removeAll { !hashes.contains($0.hash.lowercased()) }
+        if records.count != before { save() }
     }
 
     /// Enlace para abrir el título en Stremio (como castOpenUrl de la web).

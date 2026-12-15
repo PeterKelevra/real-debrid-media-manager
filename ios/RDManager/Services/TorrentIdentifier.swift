@@ -2,7 +2,7 @@ import Foundation
 
 /// Identifica un torrent por su nombre contra Cinemeta: misma lógica que identifyTorrentName de la web.
 enum TorrentIdentifier {
-    private static let cutPattern = #"\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|[\[(]"#
+    private static let cutPattern = #"\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[\[(]"#
 
     static func normalize(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
@@ -17,8 +17,8 @@ enum TorrentIdentifier {
         return cut.isEmpty ? clean.trimmingCharacters(in: .whitespaces) : cut
     }
 
-    /// Identifica un torrent: primero por el id de IMDb de su envío a DMM Cast, y si no, por el nombre.
-    static func resolve(_ name: String, cast: CastRecord?) async -> MetaPreview? {
+    /// Identifica un torrent: primero por el id de IMDb de su envío a DMM Cast, y si no, por el nombre y el contenido.
+    static func resolve(_ name: String, cast: CastRecord?, files: [String] = []) async -> MetaPreview? {
         if let cast {
             let type: MediaType = cast.keys.contains { $0.contains(":") } ? .series : .movie
             if let m = try? await Cinemeta.shared.meta(type: type, id: cast.imdbId) {
@@ -26,22 +26,63 @@ enum TorrentIdentifier {
                                    releaseInfo: m.releaseInfo, imdbRating: m.imdbRating, type: type)
             }
         }
-        return await identify(name)
+        return await identify(name, files: files)
     }
 
-    static func identify(_ name: String) async -> MetaPreview? {
+    /// Identifica por el nombre del torrent y, si no basta, por los nombres de sus archivos de vídeo.
+    /// Si los archivos traen episodios, solo se aceptan series.
+    static func identify(_ name: String, files: [String] = []) async -> MetaPreview? {
         let clean = cleanName(name)
-        let title = prefix(clean, before: cutPattern).trimmingCharacters(in: .whitespaces)
-        guard !title.isEmpty else { return nil }
         let year = clean.range(of: #"\b(?:19|20)\d{2}\b"#, options: .regularExpression).map { String(clean[$0]) }
-        let found = (try? await Cinemeta.shared.search(title)) ?? []
-        var hits: [String: MetaPreview] = [:]
-        for m in found {
-            if normalize(m.name) != normalize(title) { continue }
-            if let year, !(m.releaseInfo ?? "").hasPrefix(year) { continue }
-            hits["\(m.type.rawValue):\(m.id)"] = m
+        let hasEpisodes = files.contains { SeriesLibrary.parse($0) != nil }
+
+        var titles: [String] = []
+        for candidate in [name] + files.filter({ isVideoPath($0) }).map({ ($0 as NSString).lastPathComponent }) {
+            let t = titleOf(candidate)
+            if !t.isEmpty, !titles.contains(t) { titles.append(t) }
+            if titles.count == 3 { break }
         }
-        return hits.count == 1 ? hits.values.first : nil
+
+        for title in titles {
+            let found = (try? await Cinemeta.shared.search(title)) ?? []
+            var hits: [String: MetaPreview] = [:]
+            for m in found {
+                if !sameTitle(m.name, title) { continue }
+                if let year, !(m.releaseInfo ?? "").hasPrefix(year) { continue }
+                if hasEpisodes && m.type != .series { continue }
+                hits["\(m.type.rawValue):\(m.id)"] = m
+            }
+            if hits.count == 1 { return hits.values.first }
+        }
+        return nil
+    }
+
+    /// Mismo título, o uno con una letra distinta si es largo (Resurreccion / Resurrection). Los cortos, exactos.
+    static func sameTitle(_ catalogName: String, _ wanted: String) -> Bool {
+        let a = normalize(catalogName), b = normalize(wanted)
+        if a == b { return true }
+        return b.count >= 12 && editDistance(a, b) <= 1
+    }
+
+    /// Distancia de edición (Levenshtein) entre dos textos.
+    static func editDistance(_ x: String, _ y: String) -> Int {
+        let a = Array(x), b = Array(y)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var prev = Array(0...b.count)
+        for i in 1...a.count {
+            var cur = [i] + Array(repeating: 0, count: b.count)
+            for j in 1...b.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[b.count]
+    }
+
+    /// Título de un nombre de torrent o de archivo (lo que va antes de año, temporada, calidad o episodio).
+    private static func titleOf(_ name: String) -> String {
+        prefix(cleanName(name), before: cutPattern).trimmingCharacters(in: .whitespaces)
     }
 
     private static func cleanName(_ name: String) -> String {

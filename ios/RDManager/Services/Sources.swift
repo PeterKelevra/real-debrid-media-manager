@@ -137,7 +137,7 @@ enum Sources {
         (#"480|576|sd\b|dvd"#, "SD", 1),
     ]
 
-    private static func parseQuality(_ text: String) -> (String, Int) {
+    static func parseQuality(_ text: String) -> (String, Int) {
         for r in qualityRules where text.range(of: r.pattern, options: [.regularExpression, .caseInsensitive]) != nil {
             return (r.label, r.rank)
         }
