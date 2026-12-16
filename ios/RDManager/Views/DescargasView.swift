@@ -24,6 +24,44 @@ struct DescargasView: View {
             + store.items.sorted { $0.createdAt > $1.createdAt }.map(Row.saved)
     }
 
+    /// Espacio libre del dispositivo (bytes); nil si iOS no lo informa
+    @State private var freeBytes: Int64?
+
+    /// Lo que ocupan las descargas guardadas
+    private var usedBytes: Int64 { store.items.reduce(0) { $0 + $1.size } }
+
+    /// Espacio que iOS puede dejar libre para la app (cuenta lo que puede purgar, como hace Ajustes).
+    private func refreshFree() {
+        let values = try? OfflineStore.directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        freeBytes = values?.volumeAvailableCapacityForImportantUsage
+    }
+
+    /// Cabecera de la lista: espacio ocupado por las descargas y libre en el dispositivo.
+    private var storageSummary: some View {
+        VStack(spacing: 6) {
+            HStack {
+                (Text("Ocupado ") + Text(ByteCountFormatter.string(fromByteCount: usedBytes, countStyle: .file))
+                    .foregroundColor(.primary).fontWeight(.medium))
+                Spacer()
+                if let freeBytes {
+                    (Text("Libre ") + Text(ByteCountFormatter.string(fromByteCount: freeBytes, countStyle: .file))
+                        .foregroundColor(.primary).fontWeight(.medium))
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.textSecondary)
+            if let freeBytes, usedBytes + freeBytes > 0 {
+                ProgressView(value: Double(usedBytes), total: Double(usedBytes + freeBytes))
+                    .tint(Theme.accent)
+                    .accessibilityLabel("Espacio ocupado por las descargas")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        .background(Theme.background)
+    }
+
     /// Modo selección y filas marcadas (por id de fila)
     @State private var selecting = false
     @State private var selected: Set<String> = []
@@ -56,6 +94,11 @@ struct DescargasView: View {
                 }
             }
             .contentMargins(.top, 0, for: .scrollContent)
+            .safeAreaInset(edge: .top, spacing: 0) { storageSummary }
+            .onAppear { refreshFree() }
+            // Al guardar, borrar o avanzar una descarga cambia el espacio libre
+            .onChange(of: store.items.count) { _, _ in refreshFree() }
+            .onChange(of: store.running.count) { _, _ in refreshFree() }
             .navigationTitle(selecting ? "\(chosen.count) seleccionadas" : "Descargas")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

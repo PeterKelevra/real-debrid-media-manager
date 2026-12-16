@@ -67,7 +67,7 @@ struct PlayFileView: View {
 
     private var controls: some View {
         VStack {
-            HStack(spacing: 12) {
+            HStack(spacing: 4) {
                 Button {
                     dismiss()
                 } label: {
@@ -78,12 +78,34 @@ struct PlayFileView: View {
                         .background(.black.opacity(0.45), in: Circle())
                 }
                 .accessibilityLabel("Cerrar")
+                .padding(.trailing, 8)
                 Text(title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Spacer()
+                // Arriba a la derecha: audio y subtítulos
+                // El altavoz solo sale si el archivo trae más de una pista de audio
+                if player.audioNames.count > 1 {
+                    Button {
+                        showAudio = true
+                    } label: {
+                        Image(systemName: "speaker.wave.2")
+                            .font(.title3)
+                            .frame(width: 40, height: 40)
+                    }
+                    .accessibilityLabel("Audio")
+                }
+                Button {
+                    showSubtitles = true
+                } label: {
+                    Image(systemName: "captions.bubble")
+                        .font(.title3)
+                        .frame(width: 40, height: 40)
+                }
+                .accessibilityLabel("Subtítulos")
             }
+            .foregroundStyle(.white)
             .padding(.horizontal, 16)
             .padding(.top, 8)
 
@@ -108,67 +130,46 @@ struct PlayFileView: View {
 
             Spacer()
 
-            VStack(spacing: 6) {
-                Slider(
-                    value: Binding(
-                        get: { scrubbing ?? player.position },
-                        set: { scrubbing = $0 }
-                    ),
-                    in: 0...1,
-                    onEditingChanged: { editing in
-                        if editing {
-                            hideTask?.cancel()
-                        } else {
-                            if let s = scrubbing { player.seek(to: s) }
-                            scrubbing = nil
-                            scheduleHide()
+            // Barra de progreso con los tiempos debajo y, a su derecha, pantalla completa (como en la web)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(spacing: 6) {
+                    Slider(
+                        value: Binding(
+                            get: { scrubbing ?? player.position },
+                            set: { scrubbing = $0 }
+                        ),
+                        in: 0...1,
+                        onEditingChanged: { editing in
+                            if editing {
+                                hideTask?.cancel()
+                            } else {
+                                if let s = scrubbing { player.seek(to: s) }
+                                scrubbing = nil
+                                scheduleHide()
+                            }
                         }
-                    }
-                )
-                .tint(Theme.accent)
+                    )
+                    .tint(Theme.accent)
 
-                // Debajo de la barra: transcurrido a la izquierda y duración a la derecha
-                HStack {
-                    Text(format(scrubbing.map { $0 * player.duration } ?? player.currentTime))
-                    Spacer()
-                    Text(format(player.duration))
-                }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.white)
+                    // Debajo de la barra: transcurrido a la izquierda y duración a la derecha
+                    HStack {
+                        Text(format(scrubbing.map { $0 * player.duration } ?? player.currentTime))
+                        Spacer()
+                        Text(format(player.duration))
+                    }
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white)
 
-                // Y debajo, los botones: audio, subtítulos y pantalla completa
-                HStack(spacing: 4) {
-                    Spacer()
-                    // El altavoz solo sale si el archivo trae más de una pista de audio
-                    if player.audioNames.count > 1 {
-                        Button {
-                            showAudio = true
-                        } label: {
-                            Image(systemName: "speaker.wave.2")
-                                .font(.title3)
-                                .frame(width: 40, height: 40)
-                        }
-                        .accessibilityLabel("Audio")
-                    }
-                    Button {
-                        showSubtitles = true
-                    } label: {
-                        Image(systemName: "captions.bubble")
-                            .font(.title3)
-                            .frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel("Subtítulos")
-                    Button {
-                        toggleFullscreen()
-                    } label: {
-                        Image(systemName: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                            .font(.title3)
-                            .frame(width: 40, height: 40)
-                    }
-                    .accessibilityLabel(fullscreen ? "Salir de pantalla completa" : "Pantalla completa")
                 }
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.white)
+                Button {
+                    toggleFullscreen()
+                } label: {
+                    Image(systemName: fullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.title3)
+                        .foregroundStyle(.white)
+                        .frame(width: 40, height: 32)
+                }
+                .accessibilityLabel(fullscreen ? "Salir de pantalla completa" : "Pantalla completa")
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 12)
