@@ -29,6 +29,13 @@ export default function DownloadsPage({ header }: { header?: ReactNode } = {}) {
         title="Descargas"
         right={
           <>
+          <button
+            onClick={() => refetch()}
+            className="flex size-11 items-center justify-center rounded-full active:bg-zinc-800"
+            aria-label="Actualizar"
+          >
+            <RefreshCw className={cn('size-5', isFetching && 'animate-spin')} />
+          </button>
           {data?.length ? (
             <button
               onClick={() => setConfirmClear(true)}
@@ -38,13 +45,6 @@ export default function DownloadsPage({ header }: { header?: ReactNode } = {}) {
               <Trash2 className="size-5" />
             </button>
           ) : null}
-          <button
-            onClick={() => refetch()}
-            className="flex size-11 items-center justify-center rounded-full active:bg-zinc-800"
-            aria-label="Actualizar"
-          >
-            <RefreshCw className={cn('size-5', isFetching && 'animate-spin')} />
-          </button>
           </>
         }
       >

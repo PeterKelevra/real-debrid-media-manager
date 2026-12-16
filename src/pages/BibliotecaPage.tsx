@@ -158,9 +158,13 @@ export default function BibliotecaPage() {
     const mp = libraryMap[k]
     const m = fileMetas[i]?.data
     if (torrent && m && m.name) {
-      // Cada archivo se reproduce directamente, con su id de IMDb para los subtítulos
+      // Una película de una colección abre su detalle (como las demás películas);
+      // un episodio se reproduce directamente, con su id de IMDb para los subtítulos
       const fileId = k.split('|')[1]
-      const link = `/play/${torrent.hash.toLowerCase()}/${fileId}?imdb=${encodeURIComponent(mp.id)}`
+      const link =
+        mp.type === 'movie'
+          ? `/torrent/${torrent.id}/file/${fileId}`
+          : `/play/${torrent.hash.toLowerCase()}/${fileId}?imdb=${encodeURIComponent(mp.id)}`
       fileEntries.push({ key: `f:${k}`, meta: { ...m, id: mp.id, type: mp.type }, link, torrent, fileId: Number(fileId) })
     }
   })

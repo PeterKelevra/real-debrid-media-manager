@@ -32,6 +32,7 @@ export default function App() {
           <Route element={<Layout />}>
             <Route index element={<BibliotecaPage />} />
             <Route path="torrent/:id" element={<TorrentPage />} />
+            <Route path="torrent/:id/file/:fileId" element={<TorrentPage />} />
             <Route path="explore" element={<ExploreEntry />} />
             <Route path="explore/:type/:catalog" element={<ExplorePage />} />
             <Route path="descargas" element={<DescargasPage />} />

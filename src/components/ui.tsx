@@ -388,7 +388,7 @@ export function Segmented<T extends string>({
           onClick={() => onChange(o.id)}
           className={cn(
             'min-h-10 flex-1 rounded-lg text-sm transition',
-            value === o.id ? 'bg-zinc-700 font-medium text-white' : 'text-zinc-400',
+            value === o.id ? 'bg-emerald-500 font-semibold text-zinc-950' : 'text-zinc-400',
           )}
         >
           {o.label}

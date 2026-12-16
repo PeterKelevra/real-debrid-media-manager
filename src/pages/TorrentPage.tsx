@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import {
   Play,
   Download,
@@ -7,7 +7,9 @@ import {
   Share2,
   Trash2,
   RotateCcw,
-    FileVideo,
+  FileVideo,
+  Package,
+  ChevronRight,
   File as FileIcon,
   ListChecks,
   CheckSquare,
@@ -23,7 +25,7 @@ import { rd, type RdTorrentFile } from '../api/realdebrid'
 import { useDeleteTorrents, useReinsert, useTorrentInfo } from '../hooks/rd'
 import { useSettings, type CastRecord } from '../store/settings'
 import { useLibraryMeta } from '../hooks/libraryMeta'
-import { getMeta } from '../api/catalog'
+import { getMeta, type MetaPreview } from '../api/catalog'
 import { useQuery } from '@tanstack/react-query'
 import { useCastTorrent, useUncast } from '../hooks/cast'
 import { ImdbPicker, guessTitle } from '../components/ImdbPicker'
@@ -61,7 +63,10 @@ import {
 } from '../components/ui'
 
 export default function TorrentPage() {
-  const { id = '' } = useParams()
+  const { id = '', fileId: fileParam } = useParams()
+  /** Colecciones: la página se centra en un solo archivo (una película del torrent). */
+  const focusId = fileParam ? Number(fileParam) : null
+  const focused = focusId !== null
   const navigate = useNavigate()
   const location = useLocation()
   const { data: info, isPending, error, refetch } = useTorrentInfo(id)
@@ -77,7 +82,8 @@ export default function TorrentPage() {
   /** Reproducir un archivo con libmedia (con el id de IMDb para sus subtítulos, si se conoce). */
   async function playFile(f: RdTorrentFile) {
     if (!info) return
-    let imdb = subsIdFor(castRecord, f.path)
+    // En una colección, los subtítulos son los de la película de ese archivo
+    let imdb = focusMap ? focusMap.id : subsIdFor(castRecord, f.path)
     if (!imdb && info.original_filename) {
       const found = await imdbFromOriginalName(info.original_filename).catch(() => null)
       if (found) imdb = subsIdFromPick(found, f.path)
@@ -96,11 +102,14 @@ export default function TorrentPage() {
   )
 
   // Carátula y descripción del título (misma identificación que la Biblioteca)
-  const libMeta = useLibraryMeta(info ? [info] : [])[0]?.meta ?? null
+  const torrentMeta = useLibraryMeta(info && !focused ? [info] : [])[0]?.meta ?? null
+  // Título asociado al archivo de la colección (asociación hecha a mano en la Biblioteca)
+  const focusMap = useSettings((s) => (info && focused ? s.libraryMap[`${info.hash.toLowerCase()}|${focusId}`] : undefined))
+  const metaRef = focused ? focusMap : torrentMeta
   const detail = useQuery({
-    queryKey: ['catalog', 'meta', libMeta?.type, libMeta?.id],
-    queryFn: () => getMeta(libMeta!.type, libMeta!.id),
-    enabled: !!libMeta?.id,
+    queryKey: ['catalog', 'meta', metaRef?.type, metaRef?.id],
+    queryFn: () => getMeta(metaRef!.type, metaRef!.id),
+    enabled: !!metaRef?.id,
     staleTime: 24 * 60 * 60_000,
     retry: false,
   })
@@ -113,7 +122,16 @@ export default function TorrentPage() {
       </>
     )
 
-  const waiting = info.status === 'waiting_files_selection'
+  const focusFile = focused ? info.files.find((f) => f.id === focusId) : undefined
+  // En una colección la carátula sale de la ficha del título del archivo
+  const libMeta: MetaPreview | null = focused
+    ? detail.data && focusMap
+      ? { ...detail.data, id: focusMap.id, type: focusMap.type }
+      : null
+    : torrentMeta
+  const shownFiles = focusFile ? [focusFile] : files
+  const videoCount = info.files.filter((f) => isVideo(f.path)).length
+  const waiting = info.status === 'waiting_files_selection' && !focused
   const isEditing = editing !== null || waiting
   const defaultPick = () => {
     const picked = pickFiles(info.files, fileSelection)
@@ -153,7 +171,7 @@ export default function TorrentPage() {
       <TopBar
         back
         backTo={(location.state as { from?: string } | null)?.from ?? '/'}
-        title="Torrent"
+        title={focused ? 'Película' : 'Torrent'}
         right={
           <button
             onClick={() => setConfirmDelete(true)}
@@ -192,20 +210,21 @@ export default function TorrentPage() {
             ) : null}
           </div>
         ) : (
-          <h2 className="text-lg leading-snug font-semibold break-words">{info.filename}</h2>
+          <h2 className="text-lg leading-snug font-semibold break-words">{focusMap?.label ?? (focusFile ? fileName(focusFile.path) : info.filename)}</h2>
         )}
         <div className="clear-both" />
         <div className="clear-both" />
         <div className="mt-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-400">
             <StatusBadge status={info.status} />
-            <span>{formatBytes(info.bytes)}</span>
+            <span>{formatBytes(focusFile?.bytes ?? info.bytes)}</span>
             <span>·</span>
             <span>{formatDate(rdDate(info.added))}</span>
             {info.seeders ? <span>· {info.seeders} seeds</span> : null}
-            {castRecord ? <CastBadge /> : null}
+            {castRecord && !focused ? <CastBadge /> : null}
           </div>
-          <div className="flex shrink-0 items-center gap-2">
+          {/* Stremio y Reinsertar son del torrent entero: en una colección quedan en "Ver el torrent completo" */}
+          <div className={cn('flex shrink-0 items-center gap-2', focused && 'hidden')}>
             {castRecord ? (
               <a
                 href={castOpenUrl(castRecord)}
@@ -238,7 +257,7 @@ export default function TorrentPage() {
             </div>
           </div>
         ) : null}
-        {(castEnabled && info.status === 'downloaded') || castRecord ? (
+        {!focused && ((castEnabled && info.status === 'downloaded') || castRecord) ? (
           <div className="mt-4 flex gap-2">
             {castEnabled && info.status === 'downloaded' ? (
               <Button variant="primary" className="flex-1" loading={cast.isPending && !pickImdb} onClick={() => doCast(libMeta?.id)}>
@@ -260,9 +279,9 @@ export default function TorrentPage() {
 
       <div className="flex items-center justify-between px-4 pt-4 pb-2">
         <h3 className="text-sm font-medium text-zinc-400">
-          Archivos ({info.files.filter((f) => f.selected).length}/{info.files.length})
+          {focused ? 'Archivo' : `Archivos (${info.files.filter((f) => f.selected).length}/${info.files.length})`}
         </h3>
-        {!waiting && info.files.length > 1 ? (
+        {!focused && !waiting && info.files.length > 1 ? (
           <button
             onClick={() => setEditing(isEditing ? null : new Set(info.files.filter((f) => f.selected).map((f) => f.id)))}
             className="flex items-center gap-1.5 py-1 text-sm text-emerald-400"
@@ -279,7 +298,7 @@ export default function TorrentPage() {
       ) : null}
 
       <ul className="divide-y divide-white/5">
-        {files.map((f) => {
+        {shownFiles.map((f) => {
           const link = links.get(f.id)
           const checked = editSet.has(f.id)
           const Icon = isVideo(f.path) ? FileVideo : FileIcon
@@ -327,6 +346,26 @@ export default function TorrentPage() {
         })}
       </ul>
 
+      {focused ? (
+        <>
+          <h3 className="px-4 pt-6 pb-2 text-sm font-medium text-zinc-400">Colección</h3>
+          <Link
+            to={`/torrent/${info.id}`}
+            state={{ from: location.pathname }}
+            className="flex items-center gap-3 border-y border-white/5 px-4 py-3 active:bg-zinc-900"
+          >
+            <Package className="size-5 shrink-0 text-emerald-400" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm text-zinc-100">Ver el torrent completo</p>
+              <p className="mt-0.5 truncate text-xs text-zinc-500">
+                {videoCount} vídeos · {info.filename}
+              </p>
+            </div>
+            <ChevronRight className="size-5 shrink-0 text-zinc-500" />
+          </Link>
+        </>
+      ) : null}
+
       {isEditing ? (
         <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-3xl gap-2 border-t border-white/5 bg-zinc-900/95 p-3 backdrop-blur">
           <Button
@@ -343,7 +382,13 @@ export default function TorrentPage() {
         </div>
       ) : null}
 
-      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title="¿Borrar este torrent?">
+      <Sheet open={confirmDelete} onClose={() => setConfirmDelete(false)} title={focused ? '¿Borrar el torrent entero?' : '¿Borrar este torrent?'}>
+        {focused ? (
+          // En Real-Debrid no se puede borrar un solo archivo: se van todos los del torrent
+          <p className="mb-2 text-sm text-amber-300">
+            Esta película forma parte de una colección. Se borrarán sus {info.files.filter((f) => f.selected).length} archivos, no solo este.
+          </p>
+        ) : null}
         <p className="text-sm break-words text-zinc-400">{info.filename}</p>
         <div className="mt-5 flex gap-2">
           <Button className="flex-1" onClick={() => setConfirmDelete(false)}>
@@ -368,6 +413,7 @@ export default function TorrentPage() {
         castRecord={castRecord}
         hash={info.hash}
         torrentName={info.filename}
+        imdbId={focusMap?.id}
       />
 
       <ImdbPicker
@@ -469,6 +515,7 @@ export function FileSheet({
   castRecord,
   hash,
   torrentName,
+  imdbId,
 }: {
   target: { file?: RdTorrentFile; link: string; title?: string } | null
   onClose: () => void
@@ -480,6 +527,8 @@ export function FileSheet({
   hash?: string
   /** Nombre del torrent (para identificar el título como hace la Biblioteca). */
   torrentName?: string
+  /** Id de IMDb ya conocido del archivo (película de una colección), para los subtítulos. */
+  imdbId?: string
 }) {
   const navigate = useNavigate()
   const player = useSettings((s) => s.player)
@@ -512,7 +561,7 @@ export function FileSheet({
               hint="Reproductor integrado (con versión transcodificada)"
               onClick={async () => {
                 const path = target.file!.path
-                let imdb = subsIdFor(castRecord, path)
+                let imdb = imdbId ?? subsIdFor(castRecord, path)
                 if (!imdb && originalName) {
                   // Coincidencia exacta de título y año en Cinemeta; si no es clara, se reproduce sin subtítulos
                   const found = await imdbFromOriginalName(originalName).catch(() => null)
