@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.5",
+          "buildVersion": "125",
+          "date": "2026-12-16",
+          "localizedDescription": "La barra inferior vuelve siempre a la pantalla principal de cada pestaña. Modo sin conexión: avisos claros y Biblioteca con lo descargado. Detalle propio para cada película de una colección. Asociar título rediseñado. Carátulas más fiables y disponibles sin conexión. Fuentes: actualizar, selección múltiple y vaciar historial. Audio separado de subtítulos en el reproductor. Enlace Ver en IMDb.",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.5/RDManager-1.5.ipa",
+          "size": 20071424,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.4.1",
           "buildVersion": "121",
           "date": "2026-12-15",
