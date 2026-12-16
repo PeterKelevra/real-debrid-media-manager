@@ -22,7 +22,8 @@ export function useLibraryMeta(torrents: RdTorrent[]): LibraryItem[] {
       const cast = castHistory.find((c) => c.hash === hash)
       const mapped = libraryMap[hash]
       return {
-        queryKey: ['catalog', 'libmeta', hash, cast?.imdbId ?? '', mapped?.id ?? ''],
+        // v2: las identificaciones por nombre guardadas antes no traían la valoración
+        queryKey: ['catalog', 'libmeta', 'v2', hash, cast?.imdbId ?? '', mapped?.id ?? ''],
         queryFn: async (): Promise<MetaPreview | null> => {
           if (mapped) {
             try {

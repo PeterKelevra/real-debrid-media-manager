@@ -24,6 +24,24 @@ export interface OfflineItem {
   createdAt: number
 }
 
+/** Archivo a medio ver, para retomarlo desde "Seguir viendo". */
+export interface WatchItem {
+  /** Ruta de reproducción (/play/…) con la que se abrió. */
+  to: string
+  /** Torrent y archivo, para buscar su título y carátula. */
+  hash: string
+  fileId?: number
+  /** Id para subtítulos con el que se abrió (tt123 o tt123:temporada:episodio), si se conocía. */
+  imdb?: string
+  /** Nombre del archivo. */
+  name: string
+  /** Punto donde se dejó y duración total (milisegundos). */
+  ms: number
+  total: number
+  /** Última vez que se vio. */
+  at: number
+}
+
 export interface CastRecord {
   hash: string
   imdbId: string
@@ -61,10 +79,14 @@ interface SettingsState {
   mediafusionId: string
   /** Último idioma de subtítulos elegido (código de OpenSubtitles, p. ej. spa). */
   subtitleLang: string
+  /** Último idioma de audio elegido en el reproductor libmedia (código del archivo, p. ej. spa). */
+  audioLang: string
   /** Pista concreta elegida en el reproductor libmedia (clave de la pista, o 'none'). */
   subtitleKey: string
   /** Punto donde se dejó cada archivo (clave nombre|tamaño → milisegundos). */
   playProgress: Record<string, number>
+  /** Archivos a medio ver, con la misma clave que playProgress (se quitan al terminarlos). */
+  watching: Record<string, WatchItem>
   /** Títulos descargados para verlos sin conexión (clave → datos). */
   offline: Record<string, OfflineItem>
   /** Orden de la biblioteca de carátulas. */
@@ -126,7 +148,9 @@ export const useSettings = create<SettingsState>()(
       mediafusionId: '',
       subtitleLang: '',
       subtitleKey: '',
+      audioLang: '',
       playProgress: {},
+      watching: {},
       offline: {},
       libraryMetaSort: 'name',
       mediaType: 'movie',

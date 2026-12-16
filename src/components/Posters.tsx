@@ -58,9 +58,9 @@ export function PosterCard({
       <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
         {m.releaseInfo}
         {m.imdbRating ? (
-          <>
+          <span className="ml-auto flex shrink-0 items-center gap-1">
             <Star className="size-3 fill-amber-400 text-amber-400" /> {m.imdbRating}
-          </>
+          </span>
         ) : null}
       </p>
     </Link>

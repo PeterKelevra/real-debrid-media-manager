@@ -1,21 +1,44 @@
 import { useEffect, useRef, useState } from 'react'
 import AVPlayer, { AVPlayerSupportedCodecs, Events } from '@libmedia/avplayer'
-import { Captions, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { AudioLines, Captions, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
-import { useSettings } from '../store/settings'
+import { useSettings, type WatchItem } from '../store/settings'
 import { Spinner } from './ui'
 
 /** Cada cuánto se guarda el punto donde se va viendo (ms). */
 const PROGRESS_STEP = 5_000
 
-/** Guarda el punto de un archivo; si ya casi se acabó (o no se llegó a empezar), lo olvida. */
-function saveProgress(key: string, ms: number, total: number) {
+/** Datos del archivo que se reproduce, para "Seguir viendo" (el punto y la fecha los pone el reproductor). */
+export type WatchSource = Omit<WatchItem, 'ms' | 'total' | 'at'>
+
+/** Máximo de archivos a medio ver que se recuerdan en "Seguir viendo". */
+const WATCHING_MAX = 30
+
+/**
+ * Guarda el punto de un archivo; si ya casi se acabó (o no se llegó a empezar), lo olvida.
+ * Con `watch` también lo apunta en "Seguir viendo" (y lo quita de ahí al olvidarlo).
+ */
+function saveProgress(key: string, ms: number, total: number, watch?: WatchSource) {
   const st = useSettings.getState()
   const next = { ...st.playProgress }
-  if (ms < PROGRESS_STEP || (total > 0 && ms > total - 30_000)) delete next[key]
-  else next[key] = Math.round(ms)
-  st.update({ playProgress: next })
+  let watching = { ...st.watching }
+  if (ms < PROGRESS_STEP || (total > 0 && ms > total - 30_000)) {
+    delete next[key]
+    delete watching[key]
+  } else {
+    next[key] = Math.round(ms)
+    if (watch) {
+      watching[key] = { ...watch, ms: Math.round(ms), total, at: Date.now() }
+      const keys = Object.keys(watching)
+      if (keys.length > WATCHING_MAX) {
+        // Se conservan los más recientes
+        keys.sort((a, b) => watching[b].at - watching[a].at)
+        watching = Object.fromEntries(keys.slice(0, WATCHING_MAX).map((k) => [k, watching[k]]))
+      }
+    }
+  }
+  st.update({ playProgress: next, watching })
 }
 
 // Cola global: serializa la creación y destrucción de reproductores (ver el efecto de ciclo de vida)
@@ -43,6 +66,14 @@ interface EmbeddedSub {
   lang: string
 }
 
+/** Pista de audio del archivo, leída de libmedia. */
+interface AudioTrack {
+  id: number
+  label: string
+  /** Idioma de la pista (código del archivo, p. ej. spa), para recordarlo. */
+  lang: string
+}
+
 interface Props {
   /** Enlace del archivo (MKV, MP4…) o un File local (descarga offline). libmedia lo demuxa y decodifica en WASM. */
   src: string | File
@@ -59,6 +90,8 @@ interface Props {
   onMemo: (key: string, lang: string) => void
   /** Clave del archivo para recordar el punto donde se dejó (nombre|tamaño). */
   resumeKey: string
+  /** Datos del archivo para apuntarlo en "Seguir viendo" (sin ellos solo se recuerda el punto). */
+  watch?: WatchSource
   /** Avisa de la URL del subtítulo de búsqueda elegido (undefined si es embebido o ninguno). */
   onSubChange?: (url: string | undefined) => void
 }
@@ -86,7 +119,10 @@ function TrackOption({ active, onPick, children }: { active: boolean; onPick: ()
   )
 }
 
-export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, resumeKey, onSubChange }: Props) {
+export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, resumeKey, watch, onSubChange }: Props) {
+  // Siempre los datos más recientes, sin reiniciar el reproductor cuando cambian
+  const watchRef = useRef(watch)
+  watchRef.current = watch
   const containerRef = useRef<HTMLDivElement>(null)
   const playerRef = useRef<AVPlayer | null>(null)
   // stream de libmedia de cada subtítulo de búsqueda añadido a este reproductor (se añade una vez)
@@ -102,6 +138,11 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   // Fase actual de la carga, para saber dónde se queda si no reproduce
   const [stage, setStage] = useState('Iniciando libmedia…')
   const [embedded, setEmbedded] = useState<EmbeddedSub[]>([])
+  // Pistas de audio del archivo, la que libmedia eligió al empezar y la que pide el usuario (o el idioma recordado)
+  const [audios, setAudios] = useState<AudioTrack[]>([])
+  const [defaultAudio, setDefaultAudio] = useState<number | null>(null)
+  const [wantAudio, setWantAudio] = useState<number | null>(null)
+  const [audioPanel, setAudioPanel] = useState(false)
   // Controles visibles: se muestran al tocar la pantalla y se ocultan solos mientras se reproduce
   const [showUi, setShowUi] = useState(true)
   // Barra y saltos de 10 s se activan tras la primera pulsación de Reproducir
@@ -134,6 +175,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     setLoading(true)
     setStage('Iniciando libmedia…')
     setEmbedded([])
+    setAudios([])
+    setDefaultAudio(null)
+    setWantAudio(null)
     // Cada archivo empieza con la selección automática por idioma (los ids son de cada archivo)
     setChoice(null)
     setStarted(false)
@@ -155,7 +199,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
         lastPos = ms
         if (Date.now() - lastSave > PROGRESS_STEP) {
           lastSave = Date.now()
-          saveProgress(resumeKey, ms, total)
+          saveProgress(resumeKey, ms, total, watchRef.current)
         }
       })
       p.on(Events.ERROR, (e: Error) => {
@@ -180,6 +224,20 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
           if (video && !AVPlayerSupportedCodecs.includes(video.codecparProxy.codecId)) {
             console.warn('[libmedia] códec de vídeo no soportado', video.codecparProxy.codecId)
           }
+          // Pistas de audio; si hay varias y una es del idioma recordado, se pide esa
+          const tracks: AudioTrack[] = p
+            .getStreams()
+            .filter((s) => String(s.mediaType).toLowerCase() === 'audio')
+            .map((s, i) => {
+              const md = (s.metadata ?? {}) as Record<string, unknown>
+              const parts = [md.language, md.title].filter((x): x is string => typeof x === 'string' && !!x && x !== 'und')
+              const lang = typeof md.language === 'string' && md.language !== 'und' ? md.language : ''
+              return { id: s.id, label: parts.join(' · ') || `Audio ${i + 1}`, lang }
+            })
+          setAudios(tracks)
+          const audioLang = useSettings.getState().audioLang
+          const remembered = audioLang && tracks.length > 1 ? tracks.find((t) => t.lang === audioLang) : undefined
+          if (remembered) setWantAudio(remembered.id)
           // Pistas que trae el propio archivo (antes de añadir las de búsqueda)
           setEmbedded(
             p
@@ -208,7 +266,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     return () => {
       disposed = true
       playerRef.current = null
-      if (lastPos > 0) saveProgress(resumeKey, lastPos, total)
+      if (lastPos > 0) saveProgress(resumeKey, lastPos, total, watchRef.current)
       queue = queue.then(async () => {
         if (player) await player.destroy().catch(() => {})
       })
@@ -298,6 +356,40 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, effective])
 
+  // Aplica la pista de audio pedida. Como con los subtítulos, libmedia solo cambia de pista
+  // cuando ya reproduce una: se reintenta hasta que quede la elegida.
+  useEffect(() => {
+    const p = playerRef.current
+    if (!ready || !started || !p || wantAudio === null) return
+    let busy = false
+    const apply = () => {
+      const cur = p.getSelectedAudioStreamId()
+      if (cur === wantAudio) return true
+      if (cur !== -1 && !busy) {
+        busy = true
+        p.selectAudio(wantAudio)
+          .catch(() => {})
+          .finally(() => {
+            busy = false
+          })
+      }
+      return false
+    }
+    if (apply()) return
+    const since = Date.now()
+    const retry = setInterval(() => {
+      if (apply() || Date.now() - since > 20_000) clearInterval(retry)
+    }, 300)
+    return () => clearInterval(retry)
+  }, [ready, started, wantAudio])
+
+  // Elige una pista de audio y recuerda su idioma para el siguiente archivo
+  function onChooseAudio(t: AudioTrack) {
+    setWantAudio(t.id)
+    setAudioPanel(false)
+    useSettings.getState().update({ audioLang: t.lang })
+  }
+
   // Recuerda la pista elegida (clave e idioma) para el siguiente archivo
   // Ajusta el retardo de los subtítulos en pasos de 0,1 s
   function nudgeDelay(step: number) {
@@ -377,6 +469,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
     p.resume().catch(() => {})
     p.play()
       .then(() => {
+        // Pista de audio con la que libmedia empieza (la marcada en el panel si no se pide otra)
+        const cur = p.getSelectedAudioStreamId()
+        if (cur !== -1) setDefaultAudio((d) => d ?? cur)
         const t = pendingStart.current
         if (!t) return
         pendingStart.current = 0
@@ -434,6 +529,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   const shown = seeking ?? time
   const pct = duration ? Math.min(100, (shown / duration) * 100) : 0
   const hasSubs = embedded.length > 0 || subs.length > 0
+  // Con una sola pista de audio no hay nada que elegir
+  const hasAudios = audios.length > 1
+  const activeAudio = wantAudio ?? defaultAudio
   // Texto de la pista elegida: el selector se ajusta a él (sin el ancho de la opción más larga)
   const chosenLabel =
     effective === 'none'
@@ -488,17 +586,49 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
             ready && showUi && !error ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
-          {hasSubs ? (
-            <div className="relative m-2 self-end">
-              <button
-                onClick={() => setSubPanel((v) => !v)}
-                aria-label="Subtítulos"
-                aria-expanded={subPanel}
-                title={chosenLabel}
-                className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/40"
-              >
-                <Captions className={`size-5 drop-shadow ${effective === 'none' ? 'text-zinc-500' : 'text-white'}`} aria-hidden />
-              </button>
+          {hasSubs || hasAudios ? (
+            <div className="relative m-2 flex gap-2 self-end">
+              {hasAudios ? (
+                <button
+                  onClick={() => {
+                    setAudioPanel((v) => !v)
+                    setSubPanel(false)
+                  }}
+                  aria-label="Audio"
+                  aria-expanded={audioPanel}
+                  title={audios.find((t) => t.id === activeAudio)?.label}
+                  className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/40"
+                >
+                  <AudioLines className="size-5 text-white drop-shadow" aria-hidden />
+                </button>
+              ) : null}
+              {hasSubs ? (
+                <button
+                  onClick={() => {
+                    setSubPanel((v) => !v)
+                    setAudioPanel(false)
+                  }}
+                  aria-label="Subtítulos"
+                  aria-expanded={subPanel}
+                  title={chosenLabel}
+                  className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/40"
+                >
+                  <Captions className={`size-5 drop-shadow ${effective === 'none' ? 'text-zinc-500' : 'text-white'}`} aria-hidden />
+                </button>
+              ) : null}
+              {audioPanel ? (
+                <div className="pointer-events-auto absolute right-0 top-12 z-[3] w-72 max-w-[80vw] rounded-2xl bg-zinc-900/95 p-2 text-sm text-zinc-100 shadow-xl">
+                  <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Audio</p>
+                  <ul className="max-h-56 overflow-y-auto">
+                    {audios.map((t) => (
+                      <TrackOption key={t.id} active={t.id === activeAudio} onPick={() => onChooseAudio(t)}>
+                        {t.label}
+                      </TrackOption>
+                    ))}
+                  </ul>
+                  {!started ? <p className="px-2 pt-1 text-xs text-zinc-500">Se aplica al empezar a reproducir.</p> : null}
+                </div>
+              ) : null}
               {subPanel ? (
                 <div className="pointer-events-auto absolute right-0 top-12 z-[3] w-72 max-w-[80vw] rounded-2xl bg-zinc-900/95 p-2 text-sm text-zinc-100 shadow-xl">
                   <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Subtítulos</p>
@@ -543,7 +673,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
               className="pointer-events-auto relative flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
             >
               <RotateCcw className="size-11 stroke-[1.25]" />
-              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-[11px] font-bold">−10</span>
+              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-sm font-bold" aria-hidden>10</span>
             </button>
             <button
               onClick={togglePlay}
@@ -560,7 +690,7 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
               className="pointer-events-auto relative flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
             >
               <RotateCw className="size-11 stroke-[1.25]" />
-              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-[11px] font-bold">+10</span>
+              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-sm font-bold" aria-hidden>10</span>
             </button>
           </div>
 

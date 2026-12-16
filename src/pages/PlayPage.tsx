@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Ban, Copy, Download, ExternalLink, Play, Trash2, Zap } from 'lucide-react'
 import { rd, magnetFromHash, RdError, streamProxyUrl, type RdTorrent } from '../api/realdebrid'
@@ -49,6 +49,8 @@ function findLocal(offline: Record<string, OfflineItem>, hash: string, fileId: s
 
 function OfflinePlayer({ id }: { id: string }) {
   const item = useSettings((s) => s.offline[id])
+  const location = useLocation()
+  const [hash, fileId] = id.split('|')
   const file = useQuery({
     queryKey: ['offline-file', id],
     queryFn: () => offlineFile(id),
@@ -69,7 +71,7 @@ function OfflinePlayer({ id }: { id: string }) {
           <Step text="Abriendo el archivo…" />
         ) : (
           <Suspense fallback={<div className="flex aspect-video items-center justify-center bg-black"><Spinner /></div>}>
-            <LibmediaPlayer src={file.data} ext={extOf(item.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={`${item.filename}|${item.size}`} />
+            <LibmediaPlayer src={file.data} ext={extOf(item.filename)} subs={NO_SUBS} lang="" memoKey="" onMemo={() => undefined} resumeKey={`${item.filename}|${item.size}`} watch={{ to: location.pathname + location.search, hash, fileId: Number(fileId) || undefined, name: item.filename }} />
           </Suspense>
         )}
         {item ? <p className="text-xs text-zinc-500">Reproducción sin conexión · {formatBytes(item.size)}</p> : null}
@@ -88,6 +90,9 @@ function PlayRemote() {
   const filename = params.get('f') ?? undefined
   const fileId = Number(params.get('file')) || undefined
   const qc = useQueryClient()
+  const location = useLocation()
+  /** Para "Seguir viendo": la ruta con la que se abrió y el archivo que acabó reproduciéndose. */
+  const watchOf = (fname: string, id?: number) => ({ to: location.pathname + location.search, hash, fileId: id, imdb: subsId, name: fname })
 
   // 1. Asegurar que el torrent está en RD (lo añade si hace falta)
   // Copia guardada en el dispositivo para este archivo: se reproduce sin añadir nada a Real-Debrid
@@ -172,6 +177,7 @@ function PlayRemote() {
                 memoKey={subKeyPref}
                 onMemo={setSubMemo}
                 resumeKey={`${localItem.filename}|${localItem.size}`}
+                watch={watchOf(localItem.filename, Number(localPre?.split('|')[1]) || fileId)}
               />
             </Suspense>
             {u ? (
@@ -224,6 +230,7 @@ function PlayRemote() {
                 memoKey={subKeyPref}
                 onMemo={setSubMemo}
                 resumeKey={`${u.filename}|${u.filesize}`}
+                watch={watchOf(u.filename, target.file.id)}
                 onSubChange={setChosenSubUrl}
               />
             </Suspense>

@@ -285,7 +285,15 @@ export async function identifyTorrentName(name: string, files: string[] = []): P
       if (hasEpisodes && m.type !== 'series') continue
       hits.set(`${m.type}:${m.id}`, m)
     }
-    if (hits.size === 1) return [...hits.values()][0]
+    if (hits.size === 1) {
+      const hit = [...hits.values()][0]
+      // La búsqueda de Cinemeta no trae la valoración: se completa con la ficha del título
+      if (!hit.imdbRating) {
+        const rating = await getMeta(hit.type, hit.id).then((d) => d.imdbRating).catch(() => undefined)
+        if (rating) return { ...hit, imdbRating: rating }
+      }
+      return hit
+    }
   }
   return null
 }

@@ -10,6 +10,7 @@ import { guessTitle } from '../components/ImdbPicker'
 import { useSettings, type LibraryMetaSort } from '../store/settings'
 import { fileName, isVideo } from '../lib/utils'
 import { useOfflineProgress } from '../offline/store'
+import ContinueWatching from '../components/ContinueWatching'
 import { CenterSpinner, EmptyState, ErrorBox, MediaTypeToggle, Sheet, SortSelect, TopBar } from '../components/ui'
 
 const SORTS: { id: LibraryMetaSort; label: string }[] = [
@@ -67,22 +68,6 @@ function LibraryCard({
             <Cast className="size-3.5" />
           </span>
         ) : null}
-        {downloading !== undefined ? (
-          <span
-            aria-label={`Descargando ${downloading}%`}
-            className="pointer-events-none absolute bottom-1 right-9 flex h-7 min-w-7 items-center justify-center rounded-full bg-emerald-500/90 px-1.5 text-[11px] font-semibold tabular-nums text-white"
-          >
-            {downloading}%
-          </span>
-        ) : offline ? (
-          <span
-            title="Disponible sin conexión"
-            aria-label="Disponible sin conexión"
-            className="pointer-events-none absolute bottom-1 right-9 flex size-7 items-center justify-center rounded-full bg-emerald-500/80 text-white"
-          >
-            <HardDrive className="size-3.5" />
-          </span>
-        ) : null}
         <button
           onClick={() => onEdit(entry)}
           aria-label="Editar título"
@@ -93,12 +78,22 @@ function LibraryCard({
       </div>
       <Link to={entry.link} state={{ from: here.pathname + here.search }} className="block">
         <p className="mt-1.5 line-clamp-2 text-[13px] leading-snug text-zinc-100">{m.name}</p>
+        {/* Estado sin conexión antes del año; la valoración, a la derecha */}
         <p className="mt-0.5 flex items-center gap-1 text-[11px] text-zinc-500">
+          {downloading !== undefined ? (
+            <span aria-label={`Descargando ${downloading}%`} className="font-semibold tabular-nums text-emerald-400">
+              {downloading}%
+            </span>
+          ) : offline ? (
+            <span title="Disponible sin conexión" aria-label="Disponible sin conexión" className="text-emerald-400">
+              <HardDrive className="size-3" />
+            </span>
+          ) : null}
           {m.releaseInfo}
           {m.imdbRating ? (
-            <>
+            <span className="ml-auto flex shrink-0 items-center gap-1">
               <Star className="size-3 fill-amber-400 text-amber-400" /> {m.imdbRating}
-            </>
+            </span>
           ) : null}
         </p>
       </Link>
@@ -312,6 +307,8 @@ export default function BibliotecaPage() {
         <ErrorBox error={error} onRetry={() => refetch()} />
       ) : (
         <>
+          {/* Lo que está a medias del tipo elegido; al buscar se oculta */}
+          {query ? null : <ContinueWatching items={items} type={type} />}
           {pending > 0 ? <p className="px-4 pb-2 text-xs text-zinc-500">Identificando {pending}…</p> : null}
           {titles.length === 0 && pending === 0 ? (
             <EmptyState icon={<Library className="size-12" />} title={type === 'movie' ? 'Sin películas' : 'Sin series'}>
