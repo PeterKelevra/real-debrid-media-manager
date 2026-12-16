@@ -145,7 +145,7 @@ final class CastStore: ObservableObject {
             save()
             status = records.isEmpty ? "No tienes nada en DMM Cast" : "\(records.count) enlaces sincronizados con DMM"
         } catch {
-            status = error.localizedDescription
+            status = error.userMessage
         }
     }
 

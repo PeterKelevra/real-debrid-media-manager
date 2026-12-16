@@ -121,7 +121,9 @@ final class LibraryIndex: ObservableObject {
                 meta = MetaPreview(id: e.id, name: d.name, poster: d.poster, releaseInfo: d.releaseInfo,
                                    imdbRating: d.imdbRating, type: type)
             } else {
-                meta = MetaPreview(id: e.id, name: e.label ?? e.id, poster: nil, releaseInfo: nil,
+                // Sin respuesta de Cinemeta: la carátula se pide con la dirección habitual para ese id
+                meta = MetaPreview(id: e.id, name: e.label ?? e.id,
+                                   poster: "https://images.metahub.space/poster/small/\(e.id)/img", releaseInfo: nil,
                                    imdbRating: nil, type: type)
             }
             let parts = e.key.split(separator: "|")

@@ -25,102 +25,68 @@ struct AssignTitleView: View {
     private var videos: [RDTorrentFile] { (info?.files ?? []).filter { isVideoPath($0.path) } }
     private var multi: Bool { videos.count > 1 }
     private var showFileList: Bool { multi && fileTarget == nil }
-    private var isAssigned: Bool {
-        if let f = fileTarget { return index.fileIdentified["\(hash)|\(f.id)"] != nil }
-        return index.identified[hash] != nil
-    }
     private var canSearch: Bool { query.trimmingCharacters(in: .whitespaces).count >= 2 && !searching }
+
+    /// Título asociado ahora mismo al torrent o al archivo elegido
+    private var current: MetaPreview? {
+        if let f = fileTarget { return index.fileIdentified["\(hash)|\(f.id)"] }
+        return index.identified[hash]
+    }
+
+    private var targetName: String {
+        fileTarget.map { ($0.path as NSString).lastPathComponent } ?? torrent.filename
+    }
 
     var body: some View {
         NavigationStack {
-            List {
-                Section {
-                    Text((fileTarget.map { ($0.path as NSString).lastPathComponent } ?? torrent.filename).wrapFriendly)
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                if showFileList {
-                    Section {
-                        ForEach(videos) { f in
-                            Button {
-                                select(f)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text((f.path as NSString).lastPathComponent.wrapFriendly).lineLimit(2)
-                                    Text(label(for: f))
-                                        .font(.caption)
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    } header: {
-                        Text("Archivos de vídeo")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label {
+                        Text(targetName.wrapFriendly)
+                    } icon: {
+                        Image(systemName: fileTarget == nil ? "shippingbox" : "film")
                     }
-                } else {
-                    if multi {
-                        Section {
-                            Button("← Archivos del torrent") {
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 4)
+
+                    if showFileList {
+                        fileList
+                    } else {
+                        if multi {
+                            Button {
                                 fileTarget = nil
                                 query = TorrentIdentifier.guessTitle(torrent.filename)
                                 results = []
                                 searched = false
+                            } label: {
+                                Label("Archivos del torrent", systemImage: "chevron.left")
+                                    .font(.subheadline.weight(.medium))
                             }
                         }
-                    }
-                    Section {
-                        HStack(spacing: 8) {
-                            TextField("Título de la película o serie", text: $query)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                                .submitLabel(.search)
-                                .onSubmit { Task { await search() } }
-                            Button("Buscar") {
-                                Task { await search() }
-                            }
-                            .buttonStyle(AppButtonStyle(color: Theme.accent, prominent: true))
-                            .disabled(!canSearch)
+                        if let current { currentCard(current) }
+                        searchBar
+                        if searching {
+                            ProgressView().frame(maxWidth: .infinity).padding(.top, 24)
                         }
-                    }
-                    if isAssigned {
-                        Section {
-                            Button("Quitar asociación", role: .destructive) {
-                                unassign()
-                            }
+                        if let errorText {
+                            ErrorNotice(message: errorText, need: "Buscar títulos necesita conexión a internet.").padding(.horizontal, 4)
                         }
-                    }
-                    if searching {
-                        Section { ProgressView().frame(maxWidth: .infinity) }
-                    }
-                    if let errorText {
-                        Section { Text(errorText).foregroundStyle(.red) }
-                    }
-                    if searched && !searching && results.isEmpty {
-                        Section { Text("Sin resultados.").foregroundStyle(Theme.textSecondary) }
-                    }
-                    if !results.isEmpty {
-                        Section {
-                            ForEach(results) { m in
-                                Button {
-                                    assign(m)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        PosterImage(url: m.poster, cornerRadius: 6)
-                                            .frame(width: 40, height: 60)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(m.name).lineLimit(2)
-                                            Text("\(m.type == .movie ? "Película" : "Serie")\(m.releaseInfo.map { " · \($0)" } ?? "")")
-                                                .font(.caption)
-                                                .foregroundStyle(Theme.textSecondary)
-                                        }
-                                    }
-                                }
-                                .buttonStyle(.plain)
-                            }
+                        if searched && !searching && results.isEmpty && errorText == nil {
+                            Text("Sin resultados.")
+                                .font(.subheadline)
+                                .foregroundStyle(Theme.textSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 24)
                         }
+                        if !results.isEmpty && !searching { resultList }
                     }
                 }
+                .padding(.horizontal, 16)
+                .padding(.top, 4)
+                .padding(.bottom, 16)
             }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Asociar título")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -130,6 +96,140 @@ struct AssignTitleView: View {
             }
             .task { await loadInfo() }
             .themed()
+        }
+    }
+
+    // MARK: - Piezas
+
+    /// Asociación actual, con un botón pequeño para quitarla.
+    private func currentCard(_ m: MetaPreview) -> some View {
+        HStack(spacing: 12) {
+            PosterImage(url: m.poster, cornerRadius: 6)
+                .frame(width: 34, height: 51)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Asociado a")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+                Text(m.name)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+            }
+            Spacer(minLength: 8)
+            Button("Quitar") { unassign() }
+                .buttonStyle(AppButtonStyle(color: .red, fullWidth: false))
+        }
+        .padding(10)
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// Buscador: el campo ocupa casi todo el ancho y el botón es un icono.
+    private var searchBar: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                TextField("Título de la película o serie", text: $query)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                    .onSubmit { Task { await search() } }
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Borrar texto")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+
+            Button {
+                Task { await search() }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.black)
+                    .frame(width: 40, height: 40)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSearch)
+            .opacity(canSearch ? 1 : 0.4)
+            .accessibilityLabel("Buscar")
+        }
+    }
+
+    private var resultList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(results.enumerated()), id: \.element.id) { i, m in
+                if i > 0 { Divider().padding(.leading, 62) }
+                Button {
+                    assign(m)
+                } label: {
+                    HStack(spacing: 12) {
+                        PosterImage(url: m.poster, cornerRadius: 6)
+                            .frame(width: 40, height: 60)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(m.name)
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Text("\(m.type == .movie ? "Película" : "Serie")\(m.releaseInfo.map { " · \($0)" } ?? "")")
+                                .font(.caption)
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        Spacer(minLength: 8)
+                        if m.id == current?.id {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent)
+                        }
+                    }
+                    .padding(10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var fileList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Archivos de vídeo")
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(videos.enumerated()), id: \.element.id) { i, f in
+                    if i > 0 { Divider().padding(.leading, 12) }
+                    Button {
+                        select(f)
+                    } label: {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text((f.path as NSString).lastPathComponent.wrapFriendly)
+                                    .font(.subheadline)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Text(label(for: f))
+                                    .font(.caption)
+                                    .foregroundStyle(index.fileIdentified["\(hash)|\(f.id)"] != nil ? Theme.accent : Theme.textSecondary)
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
         }
     }
 
@@ -154,7 +254,7 @@ struct AssignTitleView: View {
                 select(f)
             }
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -197,7 +297,7 @@ struct AssignTitleView: View {
         do {
             results = try await Cinemeta.shared.search(query.trimmingCharacters(in: .whitespaces))
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
         searched = true
     }

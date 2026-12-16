@@ -20,6 +20,7 @@ struct PlayFileView: View {
     @State private var controlsVisible = true
     @State private var fullscreen = false
     @State private var showSubtitles = false
+    @State private var showAudio = false
     @State private var subtitleOptions: [Subtitles.Option] = []
     @State private var subtitleError: String?
     /// Posición mientras el dedo arrastra la barra (nil = no se arrastra)
@@ -34,7 +35,7 @@ struct PlayFileView: View {
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
             } else if let errorText {
-                Text(errorText).foregroundStyle(.red).padding()
+                ErrorNotice(message: errorText, style: .full, need: "Este archivo no está descargado: reproducirlo necesita conexión a internet.", onDark: true)
             } else {
                 ProgressView("Generando enlace…").tint(.white).foregroundStyle(.white)
             }
@@ -59,6 +60,7 @@ struct PlayFileView: View {
             Orientation.portraitOnly()
         }
         .sheet(isPresented: $showSubtitles) { subtitleSheet }
+        .sheet(isPresented: $showAudio) { audioSheet }
     }
 
     // MARK: - Controles
@@ -129,6 +131,18 @@ struct PlayFileView: View {
                     Text(format(scrubbing.map { $0 * player.duration } ?? player.currentTime))
                     Spacer()
                     Text(format(player.duration))
+                    // El altavoz solo sale si el archivo trae más de una pista de audio
+                    if player.audioNames.count > 1 {
+                        Button {
+                            showAudio = true
+                        } label: {
+                            Image(systemName: "speaker.wave.2")
+                                .font(.title3)
+                                .frame(width: 40, height: 40)
+                        }
+                        .padding(.leading, 10)
+                        .accessibilityLabel("Audio")
+                    }
                     Button {
                         showSubtitles = true
                     } label: {
@@ -136,7 +150,8 @@ struct PlayFileView: View {
                             .font(.title3)
                             .frame(width: 40, height: 40)
                     }
-                    .padding(.leading, 10)
+                    .padding(.leading, player.audioNames.count > 1 ? 0 : 10)
+                    .accessibilityLabel("Subtítulos")
                     Button {
                         toggleFullscreen()
                     } label: {
@@ -162,18 +177,6 @@ struct PlayFileView: View {
     private var subtitleSheet: some View {
         NavigationStack {
             List {
-                Section("Audio") {
-                    if player.audioNames.isEmpty {
-                        Text("Sin pistas de audio").foregroundStyle(Theme.textSecondary)
-                    }
-                    ForEach(Array(zip(player.audioIndexes, player.audioNames)), id: \.0) { index, name in
-                        Button {
-                            player.selectAudio(index)
-                        } label: {
-                            row(name, selected: player.activeAudio == index)
-                        }
-                    }
-                }
                 Section {
                     HStack {
                         Button {
@@ -246,6 +249,31 @@ struct PlayFileView: View {
         .presentationDetents([.medium, .large])
     }
 
+    /// Pistas de audio del archivo (idiomas o versiones). Se abre con el botón del altavoz.
+    private var audioSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(zip(player.audioIndexes, player.audioNames)), id: \.0) { index, name in
+                    Button {
+                        player.selectAudio(index)
+                        showAudio = false
+                    } label: {
+                        row(name, selected: player.activeAudio == index)
+                    }
+                }
+            }
+            .navigationTitle("Audio")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Cerrar") { showAudio = false }
+                }
+            }
+            .themed()
+        }
+        .presentationDetents([.medium, .large])
+    }
+
     private func row(_ text: String, selected: Bool) -> some View {
         HStack {
             Text(text).lineLimit(2)
@@ -268,7 +296,7 @@ struct PlayFileView: View {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if !Task.isCancelled && scrubbing == nil && !showSubtitles {
+            if !Task.isCancelled && scrubbing == nil && !showSubtitles && !showAudio {
                 controlsVisible = false
             }
         }
@@ -315,7 +343,7 @@ struct PlayFileView: View {
                 url = URL(string: u.download)
                 if url == nil { errorText = "Enlace de descarga no válido" }
             } catch {
-                errorText = error.localizedDescription
+                errorText = error.userMessage
                 return
             }
         } else {

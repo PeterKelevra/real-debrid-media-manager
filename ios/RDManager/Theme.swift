@@ -8,6 +8,11 @@ enum Theme {
     static let logoStart = Color(red: 0x22 / 255, green: 0xc5 / 255, blue: 0x5e / 255)
     static let logoEnd = Color(red: 0x0e / 255, green: 0xa5 / 255, blue: 0xe9 / 255)
     static let textSecondary = Color(red: 0xa1 / 255, green: 0xa1 / 255, blue: 0xaa / 255)
+    /// Color de los botones sin marcar de la barra inferior: blanco desde iOS 26, gris en los anteriores
+    static var tabInactive: Color {
+        if #available(iOS 26, *) { return .white }
+        return Color(white: 0.6)
+    }
 }
 
 extension View {

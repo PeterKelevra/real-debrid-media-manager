@@ -1,6 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Pantallas que se apilan desde Cuenta.
+enum AccountRoute: Hashable {
+    case castHistory
+}
+
 /// Cuenta: datos de Real-Debrid y cerrar sesión (con confirmación).
 struct AccountView: View {
     @EnvironmentObject var app: AppState
@@ -8,6 +13,7 @@ struct AccountView: View {
     @State private var torrentCount: Int?
     @State private var errorText: String?
     @State private var confirmLogout = false
+    @ObservedObject private var network = Network.shared
     @AppStorage("castEnabled") private var castEnabled = false
     @ObservedObject private var cast = CastStore.shared
     @State private var exportFile: URL?
@@ -15,8 +21,11 @@ struct AccountView: View {
     @State private var showImporter = false
     @State private var assignmentsText: String?
 
+    /// Pila de navegación de la pestaña (la vacía ContentView para volver a la pantalla principal)
+    @Binding var path: NavigationPath
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 if let user {
                     Section {
@@ -93,9 +102,7 @@ struct AccountView: View {
                             if let status = cast.status {
                                 Text(status).font(.caption).foregroundStyle(Theme.textSecondary)
                             }
-                            NavigationLink {
-                                CastHistoryView()
-                            } label: {
+                            NavigationLink(value: AccountRoute.castHistory) {
                                 HStack {
                                     Text("Enviados a DMM Cast")
                                     Spacer()
@@ -110,7 +117,7 @@ struct AccountView: View {
                     }
                 }
                 if let errorText {
-                    Section { Text(errorText).foregroundStyle(.red) }
+                    Section { ErrorNotice(message: errorText, need: "Los datos de tu cuenta necesitan conexión a internet.") }
                 }
                 Section {
                     Button("Cerrar sesión", role: .destructive) { confirmLogout = true }
@@ -119,6 +126,7 @@ struct AccountView: View {
                 }
             }
             .contentMargins(.top, 0, for: .scrollContent)
+            .navigationDestination(for: AccountRoute.self) { _ in CastHistoryView() }
             .themed()
             .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
                 importAssignments(result)
@@ -127,6 +135,9 @@ struct AccountView: View {
                 if let exportFile { ShareSheet(items: [exportFile]) }
             }
             .task { await load() }
+            .onChange(of: network.online) { _, online in
+                if online, user == nil { Task { await load() } }
+            }
             .refreshable { await load() }
             .confirmationDialog("¿Cerrar sesión?", isPresented: $confirmLogout, titleVisibility: .visible) {
                 Button("Cerrar sesión", role: .destructive) { app.logout() }
@@ -135,6 +146,8 @@ struct AccountView: View {
                 Text("Se borrará el token de este dispositivo. Tus torrents en Real-Debrid no se tocan.")
             }
         }
+        // Las pantallas apiladas heredan el color de aquí (la barra inferior cambia el suyo)
+        .tint(Theme.accent)
     }
 
     /// Escribe las asignaciones a mano en un JSON temporal y abre la hoja de compartir.
@@ -148,7 +161,7 @@ struct AccountView: View {
             showExport = true
             assignmentsText = "\(file.assignments.count) asignaciones exportadas"
         } catch {
-            assignmentsText = error.localizedDescription
+            assignmentsText = error.userMessage
         }
     }
 
@@ -164,16 +177,17 @@ struct AccountView: View {
                 assignmentsText = "\(count) asignaciones importadas"
             }
         } catch {
-            assignmentsText = "No se pudo importar: \(error.localizedDescription)"
+            assignmentsText = "No se pudo importar: \(error.userMessage)"
         }
     }
 
     private func load() async {
+        errorText = nil
         do {
             user = try await RealDebridAPI.shared.user()
             torrentCount = try? await RealDebridAPI.shared.torrents().count
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 }

@@ -18,6 +18,11 @@ enum LibraryRoute: Hashable {
     /// Ficha del título (series: lista de todos sus episodios de Cinemeta)
     case title(MetaPreview)
     case file(name: String, link: String, imdbId: String, type: MediaType, progressKey: String)
+    /// Una película dentro de un torrent con varias (colección): detalle centrado en su archivo
+    case fileDetail(RDTorrent, fileId: Int, meta: MetaPreview)
+    /// Sin conexión: un archivo guardado en el dispositivo, o los archivos guardados de un título
+    case offlineFile(OfflineItem)
+    case offlineTitle(MetaPreview)
 }
 
 /// Torrent (y archivo, si es una colección) que se está asociando a mano.
@@ -32,6 +37,7 @@ struct BibliotecaView: View {
     @ObservedObject private var index = LibraryIndex.shared
     @ObservedObject private var offline = OfflineStore.shared
     @ObservedObject private var cast = CastStore.shared
+    @ObservedObject private var network = Network.shared
     /// Tipo compartido con Explorar (como settings.mediaType en la web)
     @AppStorage("mediaType") private var typeRaw = MediaType.movie.rawValue
     @AppStorage("libraryQuery") private var query = ""
@@ -74,7 +80,11 @@ struct BibliotecaView: View {
                   let f = info.files.first(where: { $0.id == fileId }),
                   let link = info.linkByFile[fileId] else { continue }
             let name = (f.path as NSString).lastPathComponent
-            all.append(Entry(id: "f:\(key)", meta: m, route: .file(name: name, link: link, imdbId: m.id, type: m.type, progressKey: "\(parts[0])|\(fileId)"), torrent: t, fileId: fileId))
+            // Una película de una colección abre su detalle (como las demás películas); un episodio se reproduce
+            let route: LibraryRoute = m.type == .movie
+                ? .fileDetail(t, fileId: fileId, meta: m)
+                : .file(name: name, link: link, imdbId: m.id, type: m.type, progressKey: "\(parts[0])|\(fileId)")
+            all.append(Entry(id: "f:\(key)", meta: m, route: route, torrent: t, fileId: fileId))
         }
         var seen = Set<String>()
         var out: [Entry] = []
@@ -117,12 +127,20 @@ struct BibliotecaView: View {
         }
     }
 
+    /// Pila de navegación de la pestaña (la vacía ContentView para volver a la pantalla principal)
+    @Binding var path: NavigationPath
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
+                // Sin conexión no se consulta Real-Debrid: solo lo guardado en el dispositivo
+                if !network.online {
+                    OfflineLibraryView(type: type, words: words, sort: sort)
+                        .padding(.vertical, 8)
+                } else {
                 VStack(alignment: .leading, spacing: 16) {
                     if let errorText {
-                        Text(errorText).foregroundStyle(.red).padding(.horizontal)
+                        ErrorNotice(message: errorText).padding(.horizontal, 16)
                     }
                     if pending > 0 {
                         Text("Identificando \(pending)…")
@@ -189,6 +207,7 @@ struct BibliotecaView: View {
                     }
                 }
                 .padding(.vertical, 8)
+                }
             }
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .toolbar(.hidden, for: .navigationBar)
@@ -198,6 +217,12 @@ struct BibliotecaView: View {
                     TorrentDetailView(torrent: t, meta: index.identified[t.hash.lowercased()])
                 case .title(let m):
                     TitleView(meta: m)
+                case .offlineFile(let item):
+                    PlayFileView(title: item.title, directURL: item.localURL, progressKey: "offline|\(item.id)")
+                case .offlineTitle(let m):
+                    OfflineTitleView(meta: m)
+                case .fileDetail(let t, let fileId, let m):
+                    TorrentDetailView(torrent: t, meta: m, fileId: fileId)
                 case .file(let name, let link, let imdbId, let type, let progressKey):
                     PlayFileView(title: name, link: link, imdbId: imdbId, mediaType: type, progressKey: progressKey)
                 }
@@ -207,8 +232,14 @@ struct BibliotecaView: View {
             }
             .refreshable { await refresh() }
             .onAppear { Task { await refresh() } }
+            // Al volver la conexión se carga la biblioteca completa
+            .onChange(of: network.online) { _, online in
+                if online { Task { await refresh() } }
+            }
             .themed()
         }
+        // Las pantallas apiladas heredan el color de aquí (la barra inferior cambia el suyo)
+        .tint(Theme.accent)
     }
 
     private var header: some View {
@@ -277,14 +308,14 @@ struct BibliotecaView: View {
     }
 
     private func refresh() async {
-        guard !loading else { return }
+        guard !loading, network.online else { return }
         loading = true
         errorText = nil
         defer { loading = false }
         do {
             torrents = try await RealDebridAPI.shared.torrents()
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
             return
         }
         CastStore.shared.pruneCasts(keeping: Set(torrents.map { $0.hash.lowercased() }))
@@ -340,10 +371,15 @@ struct PosterCard: View {
                         .accessibilityLabel("Editar título")
                     }
                 }
-            HStack(spacing: 4) {
-                if let year = meta.releaseInfo { Text(year) }
-                if let rating = meta.imdbRating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon) }
+            VStack(alignment: .leading, spacing: 2) {
+            // Como en Explorar: primero el título; debajo, el año a la izquierda y la valoración a la derecha
+            Text(meta.name).font(.caption).lineLimit(2)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let year = meta.releaseInfo { Text(year).lineLimit(1) }
                 Spacer(minLength: 0)
+                if let rating = meta.imdbRating, !rating.isEmpty {
+                    RatingText(rating: rating)
+                }
                 if let downloading {
                     Text("\(downloading)%")
                         .foregroundStyle(Theme.accent)
@@ -355,7 +391,7 @@ struct PosterCard: View {
             }
             .font(.caption2)
             .foregroundStyle(Theme.textSecondary)
-            Text(meta.name).font(.caption).lineLimit(2)
+            }
         }
     }
 }

@@ -89,6 +89,8 @@ final class OfflineStore: ObservableObject {
 
     func start(key: String, title: String, link: String) async {
         DownloadNotifier.shared.prepare()
+        // La carátula se guarda ya, para que el título se vea en la Biblioteca sin conexión
+        Task { await PosterLoader.shared.prefetch([OfflineLibraryView.meta(key, index: LibraryIndex.shared)?.poster]) }
         let tempId = UUID().uuidString
         running.append(RunningDownload(id: tempId, key: key, title: title, link: link, progress: 0, error: nil))
         do {
@@ -103,7 +105,7 @@ final class OfflineStore: ObservableObject {
             task.taskDescription = "\(tempId)|\(item.ext)"
             task.resume()
         } catch {
-            fail(tempId, error.localizedDescription)
+            fail(tempId, error.userMessage)
         }
     }
 
@@ -248,13 +250,13 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
             try FileManager.default.moveItem(at: location, to: dest)
             Task { @MainActor in OfflineStore.shared.completed(id) }
         } catch {
-            Task { @MainActor in OfflineStore.shared.fail(id, error.localizedDescription) }
+            Task { @MainActor in OfflineStore.shared.fail(id, error.userMessage) }
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error, (error as NSError).code != NSURLErrorCancelled, let id = Self.parse(task).id else { return }
-        Task { @MainActor in OfflineStore.shared.fail(id, error.localizedDescription) }
+        Task { @MainActor in OfflineStore.shared.fail(id, error.userMessage) }
     }
 
     /// Todos los eventos de la sesión de fondo se entregaron: se avisa al sistema.

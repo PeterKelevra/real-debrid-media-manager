@@ -9,7 +9,8 @@ actor RealDebridAPI {
     /// Solo lo no reservado sin escapar: "&", "+" y "=" deben codificarse dentro de los valores.
     private let formSafe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
     private let session = URLSession(configuration: .default)
-    private var token: String?
+    /// Se lee del Keychain al crear el cliente: así la primera petición al abrir la app ya lo tiene
+    private var token: String? = Keychain.loadToken()
 
     func setToken(_ token: String?) {
         self.token = token

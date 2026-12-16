@@ -28,7 +28,7 @@ struct LoginView: View {
             .buttonStyle(AppButtonStyle(color: Theme.accent, prominent: true))
             .disabled(token.trimmingCharacters(in: .whitespaces).isEmpty || working)
             if let errorText {
-                Text(errorText).foregroundStyle(.red).font(.footnote)
+                ErrorNotice(message: errorText, need: "Iniciar sesión necesita conexión a internet.")
             }
             Spacer()
         }
@@ -43,7 +43,7 @@ struct LoginView: View {
         do {
             try await app.login(token: token.trimmingCharacters(in: .whitespacesAndNewlines))
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 }

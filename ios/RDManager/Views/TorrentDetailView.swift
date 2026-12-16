@@ -6,6 +6,10 @@ struct TorrentDetailView: View {
     let torrent: RDTorrent
     /// Título identificado (carátula y descripción); si no hay, se muestra el nombre del torrent
     var meta: MetaPreview? = nil
+    /// Colecciones: la pantalla se centra en un solo archivo (una película del torrent) y `meta` es su título.
+    /// Solo se muestra y se descarga ese archivo; Cast, Reinsertar y la selección quedan en el torrent completo.
+    var fileId: Int? = nil
+    private var focused: Bool { fileId != nil }
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var offline = OfflineStore.shared
     @State private var info: RDTorrentInfo?
@@ -52,7 +56,7 @@ struct TorrentDetailView: View {
             if let info {
                 Section {
                     header(info)
-                    if (castEnabled && info.status == "downloaded") || castRecord(info) != nil {
+                    if !focused, (castEnabled && info.status == "downloaded") || castRecord(info) != nil {
                         HStack(spacing: 8) {
                             if castEnabled, info.status == "downloaded" {
                                 Button {
@@ -86,22 +90,21 @@ struct TorrentDetailView: View {
                             }
                         }
                     }
-                    if info.status == "downloaded", !selectedFiles(info).isEmpty {
-                        let allSaved = selectedFiles(info).allSatisfy { offline.saved(OfflineStore.key(hash: info.hash, fileId: $0.id)) != nil }
+                    // Cuando ya está todo guardado, el botón desaparece: lo indica el disco junto al estado
+                    if info.status == "downloaded", !selectedFiles(info).isEmpty, !allSaved(info) {
                         Button {
                             Task { await saveOffline(info) }
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: allSaved ? "internaldrive.fill" : "arrow.down.circle")
+                                Image(systemName: "arrow.down.circle")
                                     .font(.footnote)
-                                Text(allSaved ? "Disponible sin conexión" : "Descargar para ver sin conexión")
+                                Text("Descargar para ver sin conexión")
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.8)
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(AppButtonStyle(color: Theme.accent))
-                        .disabled(allSaved)
+                        .buttonStyle(AppButtonStyle(color: Theme.accent, outline: true))
                     }
                     if let castMessage {
                         Text(castMessage).font(.caption).foregroundStyle(Theme.textSecondary)
@@ -109,11 +112,41 @@ struct TorrentDetailView: View {
                     if let notice {
                         Text(notice).font(.caption).foregroundStyle(Theme.accent)
                     }
+                    if let errorText {
+                        ErrorNotice(message: errorText, need: "Esta acción necesita conexión a internet.")
+                    }
                 }
                 // Sin tarjeta, separadores ni márgenes extra, como la cabecera de la ficha de Explorar
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+                if focused {
+                    Section {
+                        ForEach(sortedFiles(info), id: \.id) { f in
+                            fileRow(f, info: info)
+                                .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                        }
+                    } header: {
+                        Text("Archivo")
+                    }
+                    Section {
+                        NavigationLink(value: LibraryRoute.torrent(torrent)) {
+                            HStack(spacing: 12) {
+                                Image(systemName: "shippingbox").foregroundStyle(Theme.accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Ver el torrent completo")
+                                    Text("\(info.files.filter { isVideo($0.path) }.count) vídeos · \(info.filename)")
+                                        .font(.caption)
+                                        .foregroundStyle(Theme.textSecondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8))
+                    } header: {
+                        Text("Colección")
+                    }
+                } else {
                 Section {
                     ForEach(sortedFiles(info), id: \.id) { f in
                         fileRow(f, info: info)
@@ -142,11 +175,15 @@ struct TorrentDetailView: View {
                         }
                     }
                 }
+                }
             }
         }
         .overlay {
             if info == nil && errorText == nil { ProgressView() }
-            if let errorText { Text(errorText).foregroundStyle(.red).padding() }
+            // Sin datos del torrent: aviso a pantalla completa. Con datos, el aviso va en la cabecera
+            if let errorText, info == nil {
+                ErrorNotice(message: errorText, style: .full, need: "Ver este torrent necesita conexión a internet.")
+            }
         }
         .safeAreaInset(edge: .bottom) {
             if let selection, let info {
@@ -190,7 +227,7 @@ struct TorrentDetailView: View {
         } message: {
             Text("DMM no conoce este título. Escribe su ID de IMDb (tt…).")
         }
-        .navigationTitle("Torrent")
+        .navigationTitle(focused ? (meta?.type == .series ? "Serie" : "Película") : "Torrent")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -202,11 +239,16 @@ struct TorrentDetailView: View {
                 .accessibilityLabel("Borrar torrent")
             }
         }
-        .confirmationDialog("¿Borrar este torrent?", isPresented: $confirmDelete, titleVisibility: .visible) {
+        .confirmationDialog(focused ? "¿Borrar el torrent entero?" : "¿Borrar este torrent?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Borrar", role: .destructive) { Task { await delete() } }
             Button("Cancelar", role: .cancel) {}
         } message: {
-            Text(info?.filename ?? torrent.filename)
+            if focused, let info {
+                // No se puede borrar un solo archivo en Real-Debrid: se van todos los del torrent
+                Text("Esta película forma parte de una colección. Se borrarán sus \(info.files.filter { $0.selected == 1 }.count) archivos, no solo este.\n\(info.filename)")
+            } else {
+                Text(info?.filename ?? torrent.filename)
+            }
         }
         .fullScreenCover(item: $playTarget) { t in
             NavigationStack {
@@ -246,13 +288,8 @@ struct TorrentDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             if let meta {
                 HStack(alignment: .top, spacing: 14) {
-                    AsyncImage(url: meta.poster.flatMap(URL.init(string:))) { image in
-                        image.resizable().scaledToFill()
-                    } placeholder: {
-                        Theme.card
-                    }
-                    .frame(width: 110, height: 165)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    PosterImage(url: meta.poster)
+                        .frame(width: 110, height: 165)
                     VStack(alignment: .leading, spacing: 6) {
                         Text(meta.name).font(.title3.bold())
                         HStack(spacing: 6) {
@@ -269,7 +306,11 @@ struct TorrentDetailView: View {
                     }
                 }
             } else {
-                Text(info.filename.wrapFriendly).font(.headline)
+                // El nombre de un torrent puede ser muy largo: dos líneas como mucho
+                Text(info.filename.wrapFriendly)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
             }
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
@@ -277,7 +318,13 @@ struct TorrentDetailView: View {
                         Text(statusLabel(info.status))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(info.status == "downloaded" ? Theme.accent : Theme.textSecondary)
-                        if castRecord(info) != nil {
+                        if allSaved(info) {
+                            Image(systemName: "internaldrive.fill")
+                                .font(.caption)
+                                .foregroundStyle(Theme.accent)
+                                .accessibilityLabel("Disponible sin conexión")
+                        }
+                        if !focused, castRecord(info) != nil {
                             HStack(spacing: 4) {
                                 CastIcon(size: 11, color: Color(red: 0.76, green: 0.71, blue: 1.0))
                                 Text("En Cast")
@@ -290,7 +337,7 @@ struct TorrentDetailView: View {
                         }
                     }
                     HStack(spacing: 6) {
-                        Text(ByteCountFormatter.string(fromByteCount: info.bytes, countStyle: .file))
+                        Text(ByteCountFormatter.string(fromByteCount: focusedFile(info)?.bytes ?? info.bytes, countStyle: .file))
                         if let added = addedText(info.added) { Text("· \(added)") }
                         if let seeders = info.seeders, seeders > 0 { Text("· \(seeders) seeds") }
                     }
@@ -298,7 +345,7 @@ struct TorrentDetailView: View {
                     .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer(minLength: 0)
-                if selection == nil {
+                if selection == nil, !focused {
                     HStack(spacing: 8) {
                         if let record = castRecord(info), let url = CastStore.stremioURL(record) {
                             Link(destination: url) {
@@ -488,7 +535,7 @@ struct TorrentDetailView: View {
             guard let url = URL(string: u.download) else { throw URLError(.badURL) }
             return url
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
             return nil
         }
     }
@@ -501,8 +548,15 @@ struct TorrentDetailView: View {
         selection = s
     }
 
+    /// Archivo en el que se centra la pantalla (colecciones).
+    private func focusedFile(_ info: RDTorrentInfo) -> RDTorrentFile? {
+        guard let fileId else { return nil }
+        return info.files.first { $0.id == fileId }
+    }
+
     private func sortedFiles(_ info: RDTorrentInfo) -> [RDTorrentFile] {
-        info.files.sorted { a, b in
+        if let f = focusedFile(info) { return [f] }
+        return info.files.sorted { a, b in
             a.selected != b.selected ? a.selected > b.selected : a.path.localizedCompare(b.path) == .orderedAscending
         }
     }
@@ -515,13 +569,14 @@ struct TorrentDetailView: View {
         do {
             let next = try await RealDebridAPI.shared.torrentInfo(id: torrent.id)
             info = next
+            errorText = nil
             // Si espera selección de archivos, se propone la selección por defecto (vídeos) como en la web
-            if next.status == "waiting_files_selection", selection == nil {
+            if next.status == "waiting_files_selection", selection == nil, !focused {
                 let videos = next.files.filter { isVideo($0.path) }.map(\.id)
                 selection = Set(videos.isEmpty ? next.files.map(\.id) : videos)
             }
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -538,7 +593,7 @@ struct TorrentDetailView: View {
                 dismiss()
             }
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -550,7 +605,7 @@ struct TorrentDetailView: View {
             _ = try await RealDebridAPI.shared.reinsert(hash: info.hash, name: info.filename, oldId: info.id, fileIds: ids)
             dismiss()
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -560,7 +615,13 @@ struct TorrentDetailView: View {
 
     /// Archivos seleccionados de un torrent que tienen enlace de descarga (los que se guardan sin conexión).
     private func selectedFiles(_ info: RDTorrentInfo) -> [RDTorrentFile] {
-        info.files.filter { $0.selected == 1 && info.linkByFile[$0.id] != nil }
+        info.files.filter { $0.selected == 1 && info.linkByFile[$0.id] != nil && (fileId == nil || $0.id == fileId) }
+    }
+
+    /// Todos los archivos seleccionados están ya guardados para ver sin conexión.
+    private func allSaved(_ info: RDTorrentInfo) -> Bool {
+        let files = selectedFiles(info)
+        return !files.isEmpty && files.allSatisfy { offline.saved(OfflineStore.key(hash: info.hash, fileId: $0.id)) != nil }
     }
 
     /// Guarda sin conexión todos los archivos seleccionados que aún no están guardados ni descargándose.
@@ -586,7 +647,7 @@ struct TorrentDetailView: View {
                 askImdb = true
             }
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -596,7 +657,7 @@ struct TorrentDetailView: View {
             try await RealDebridAPI.shared.deleteTorrent(id: info.id)
             dismiss()
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 

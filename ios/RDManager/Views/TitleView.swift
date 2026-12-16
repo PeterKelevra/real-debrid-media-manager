@@ -197,13 +197,22 @@ struct TitleView: View {
                     sourcesSection
                 }
                 if let errorText {
-                    Text(errorText).foregroundStyle(.red).font(.footnote)
+                    ErrorNotice(message: errorText, need: "La ficha necesita conexión a internet.")
                 }
             }
             .padding()
         }
         .background(alignment: .top) { backdrop }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // El título va en la barra, junto al botón de volver, para dejar más sitio a la ficha
+            ToolbarItem(placement: .principal) {
+                Text(detail?.name ?? meta.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
         .navigationDestination(for: EpisodeRoute.self) { r in
             TitleView(meta: meta, season: r.season, episode: r.episode)
         }
@@ -253,7 +262,6 @@ struct TitleView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(detail?.name ?? meta.name).font(.title3.bold())
                 HStack(spacing: 6) {
                     if let year = detail?.releaseInfo ?? meta.releaseInfo { Text(year) }
                     if let runtime = detail?.runtime { Text("· \(runtime)") }
@@ -273,6 +281,12 @@ struct TitleView: View {
                     Text(genres.prefix(3).joined(separator: " · "))
                         .font(.caption2)
                         .foregroundStyle(Theme.textSecondary)
+                }
+                // Como en la web: enlace a la ficha del título en IMDb
+                if meta.id.hasPrefix("tt"), let url = URL(string: "https://www.imdb.com/title/\(meta.id)/") {
+                    Link("Ver en IMDb", destination: url)
+                        .font(.caption)
+                        .foregroundStyle(Color(red: 0xfb / 255, green: 0xbf / 255, blue: 0x24 / 255))
                 }
             }
         }
@@ -504,7 +518,7 @@ struct TitleView: View {
             if sourcesLoading {
                 ProgressView().frame(maxWidth: .infinity).padding(.vertical, 8)
             } else if let sourcesError {
-                Text(sourcesError).font(.footnote).foregroundStyle(Theme.textSecondary)
+                ErrorNotice(message: sourcesError, need: "Buscar torrents necesita conexión a internet.")
             } else if sources.isEmpty {
                 Text("No se encontraron torrents").font(.footnote).foregroundStyle(Theme.textSecondary)
             } else if listed.isEmpty {
@@ -789,7 +803,7 @@ struct TitleView: View {
         do {
             message = try await body()
         } catch {
-            message = error.localizedDescription
+            message = error.userMessage
         }
     }
 
@@ -886,7 +900,7 @@ struct TitleView: View {
                 season = seasons.contains(remembered) ? remembered : seasons.first
             }
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -941,7 +955,7 @@ struct TitleView: View {
         do {
             sources = try await Sources.fetchAll(type: meta.type, id: streamId, token: token)
         } catch {
-            sourcesError = error.localizedDescription
+            sourcesError = error.userMessage
         }
     }
 }

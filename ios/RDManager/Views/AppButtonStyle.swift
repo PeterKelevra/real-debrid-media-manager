@@ -7,6 +7,8 @@ struct AppButtonStyle: ButtonStyle {
     var prominent = false
     /// Ocupa todo el ancho disponible (por defecto); false para botones pequeños junto a otros textos
     var fullWidth = true
+    /// Solo texto y borde de color, sin relleno (acciones secundarias, para no saturar de color)
+    var outline = false
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -16,7 +18,13 @@ struct AppButtonStyle: ButtonStyle {
             .foregroundStyle(prominent ? Color.black : color)
             .padding(.horizontal, fullWidth ? 12 : 8)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: 40)
-            .background(prominent ? color : color.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+            .background(prominent ? color : color.opacity(outline ? 0 : 0.15), in: RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                if outline {
+                    RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(0.6), lineWidth: 1)
+                }
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 12))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

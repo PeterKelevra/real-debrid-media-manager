@@ -24,8 +24,11 @@ struct DescargasView: View {
             + store.items.sorted { $0.createdAt > $1.createdAt }.map(Row.saved)
     }
 
+    /// Pila de navegación de la pestaña (la vacía ContentView para volver a la pantalla principal)
+    @Binding var path: NavigationPath
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             List {
                 ForEach(rows) { row in
                     rowView(row)
@@ -38,8 +41,13 @@ struct DescargasView: View {
                                            description: Text("Guarda un archivo desde Biblioteca para verlo sin conexión."))
                 }
             }
+            .navigationDestination(for: OfflineItem.self) { item in
+                PlayFileView(title: item.title, directURL: item.localURL, progressKey: "offline|\(item.id)")
+            }
             .themed()
         }
+        // Las pantallas apiladas heredan el color de aquí (la barra inferior cambia el suyo)
+        .tint(Theme.accent)
     }
 
     /// Metadatos identificados del torrent o del archivo ("hash|fileId"), como en la biblioteca.
@@ -77,7 +85,9 @@ struct DescargasView: View {
                     }
                 }
                 if let error = d.error {
-                    Text(error).font(.caption).foregroundStyle(.red)
+                    Label(error, systemImage: error == "Sin conexión a internet" ? "wifi.slash" : "exclamationmark.circle")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
                     HStack(spacing: 8) {
                         if d.link != nil {
                             Button("Reintentar") {
@@ -105,9 +115,7 @@ struct DescargasView: View {
                 }
             }
         case .saved(let item):
-            NavigationLink {
-                PlayFileView(title: item.title, directURL: item.localURL, progressKey: "offline|\(item.id)")
-            } label: {
+            NavigationLink(value: item) {
                 let m = meta(item.key)
                 HStack(alignment: .top, spacing: 12) {
                     PosterImage(url: m?.poster, cornerRadius: 6)

@@ -41,6 +41,7 @@ struct ExplorarView: View {
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
     @ObservedObject private var cast = CastStore.shared
+    @ObservedObject private var network = Network.shared
 
     /// IMDb ids enviados a DMM Cast (como useCastedImdbIds de la web)
     private var castedIds: Set<String> { Set(cast.records.map { $0.imdbId }) }
@@ -50,8 +51,11 @@ struct ExplorarView: View {
     private var isDefault: Bool { type == .movie && catalog == .top && genre == nil && input.isEmpty }
     private var loadKey: String { "\(type.rawValue)|\(catalog.rawValue)|\(effectiveGenre ?? "")" }
 
+    /// Pila de navegación de la pestaña (la vacía ContentView para volver a la pantalla principal)
+    @Binding var path: NavigationPath
+
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ScrollView {
                 Group {
                     if filtering { searchBody } else { catalogBody }
@@ -67,8 +71,15 @@ struct ExplorarView: View {
                 if !Task.isCancelled { text = input }
             }
             .task(id: text) { await runSearch() }
+            .onChange(of: network.online) { _, online in
+                // Al volver la conexión se recarga lo que se quedó sin cargar
+                if online, items.isEmpty { Task { await reload() } }
+                if online, filtering, searchResults.isEmpty { Task { await runSearch() } }
+            }
             .themed()
         }
+        // Las pantallas apiladas heredan el color de aquí (la barra inferior cambia el suyo)
+        .tint(Theme.accent)
     }
 
     // MARK: - Cabecera
@@ -188,7 +199,12 @@ struct ExplorarView: View {
         .padding(.bottom, 16)
         .padding(.top, 4)
         if loading { ProgressView().padding() }
-        if let errorText { Text(errorText).foregroundStyle(.red).padding() }
+        if let errorText {
+            ErrorNotice(message: errorText, style: items.isEmpty ? .full : .inline,
+                        need: "Explorar el catálogo necesita conexión a internet.",
+                        retry: { Task { await reload() } })
+                .padding(.horizontal, 16)
+        }
         if !loading && items.isEmpty && errorText == nil {
             ContentUnavailableView("No hay títulos en este listado", systemImage: "safari")
                 .padding(.top, 40)
@@ -199,6 +215,8 @@ struct ExplorarView: View {
     private var searchBody: some View {
         if searching && searchResults.isEmpty {
             ProgressView().padding(.top, 40)
+        } else if searchResults.isEmpty && !network.online {
+            ErrorNotice(style: .full, need: "Buscar títulos necesita conexión a internet.")
         } else if searchResults.isEmpty {
             ContentUnavailableView("Sin resultados", systemImage: "magnifyingglass",
                                    description: Text("No hay \(type == .movie ? "películas" : "series") que coincidan con «\(text)»."))
@@ -254,7 +272,7 @@ struct ExplorarView: View {
             if fresh.isEmpty { exhausted = true }
             items += fresh
         } catch {
-            errorText = error.localizedDescription
+            errorText = error.userMessage
         }
     }
 
@@ -285,13 +303,20 @@ struct PosterCell: View {
                             .accessibilityLabel("Enviado a DMM Cast")
                     }
                 }
+            VStack(alignment: .leading, spacing: 2) {
             Text(meta.name).font(.caption).lineLimit(2)
-            HStack(spacing: 4) {
-                if let year = meta.releaseInfo { Text(year) }
-                if let rating = meta.imdbRating { Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon) }
+            // Año a la izquierda y valoración siempre a la derecha, sobre la misma línea de texto
+            // (la estrella va dentro del texto para que no lo desplace hacia abajo)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let year = meta.releaseInfo { Text(year).lineLimit(1) }
+                Spacer(minLength: 0)
+                if let rating = meta.imdbRating, !rating.isEmpty {
+                    RatingText(rating: rating)
+                }
             }
             .font(.caption2)
             .foregroundStyle(Theme.textSecondary)
+            }
         }
     }
 }
