@@ -1,12 +1,57 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
+import { useQuery } from '@tanstack/react-query'
 import { Download, Loader2, AlertCircle, CheckSquare, Square, Trash2 } from 'lucide-react'
 import { SwipeRow } from '../components/SwipeRow'
 import { Button, EmptyState, ProgressBar, Sheet, TopBar } from '../components/ui'
-import { cancelOfflineDownload, removeOffline, useOfflineProgress } from '../offline/store'
+import { cancelOfflineDownload, freeBytes, removeOffline, useOfflineProgress } from '../offline/store'
 import { useSettings } from '../store/settings'
 import { formatBytes } from '../lib/utils'
 import { toast } from '../store/toast'
+
+/**
+ * Espacio de las descargas: lo que ocupan en el dispositivo y lo que queda disponible.
+ * El disponible es el que el navegador concede a la app (una estimación), no el del disco entero.
+ */
+function StorageSummary({ used, busy }: { used: number; busy: boolean }) {
+  // Se vuelve a medir cuando cambia lo ocupado, y cada pocos segundos mientras hay descargas en curso
+  const free = useQuery({
+    queryKey: ['offline-free', busy ? 'busy' : used],
+    queryFn: freeBytes,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: busy ? 5_000 : false,
+  })
+  const avail = free.data ?? null
+  const pct = avail !== null && used + avail > 0 ? (used / (used + avail)) * 100 : 0
+  return (
+    <div className="px-4 pt-1 pb-3">
+      <div className="flex items-baseline justify-between gap-3 text-xs text-zinc-500">
+        <span>
+          Ocupado <span className="font-medium text-zinc-200">{formatBytes(used)}</span>
+        </span>
+        {avail !== null ? (
+          <span>
+            Disponible <span className="font-medium text-zinc-200">{formatBytes(avail)}</span>
+          </span>
+        ) : null}
+      </div>
+      {avail !== null ? (
+        <div
+          role="progressbar"
+          aria-label="Espacio ocupado por las descargas"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(pct)}
+          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-800"
+        >
+          {/* Con algo ocupado la barra siempre se ve, aunque sea una fracción mínima */}
+          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${used ? Math.max(1, pct) : 0}%` }} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 /**
  * Descargas para ver sin conexión: en curso y ya guardadas. Deslizar una fila la borra;
@@ -29,6 +74,9 @@ export default function DescargasPage() {
   const active = useOfflineProgress((s) => s.active)
   const done = Object.values(offline).sort((a, b) => b.createdAt - a.createdAt)
   const running = Object.entries(active)
+  // Ocupado: lo guardado más lo ya recibido de las descargas en curso
+  const usedBytes = done.reduce((a, d) => a + d.size, 0) + running.reduce((a, [, d]) => a + (d.received || 0), 0)
+  const storage = <StorageSummary used={usedBytes} busy={running.some(([, d]) => !d.error)} />
 
   // Selección múltiple: las claves llevan prefijo para distinguir en curso (run:) de guardadas (done:)
   const [selecting, setSelecting] = useState(false)
@@ -84,6 +132,7 @@ export default function DescargasPage() {
     return (
       <>
         <TopBar title="Descargas" />
+        {storage}
         <EmptyState icon={<Download className="size-12" />} title="Sin descargas">
           Pulsa el icono de descarga de una película para verla sin conexión.
         </EmptyState>
@@ -111,6 +160,7 @@ export default function DescargasPage() {
           )
         }
       />
+      {storage}
       <ul className="divide-y divide-white/5">
         {running.map(([key, d]) => {
           const pct = d.size ? Math.round((d.received / d.size) * 100) : 0

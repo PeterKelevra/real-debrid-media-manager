@@ -15,7 +15,7 @@ const TABS = [
 export default function Layout() {
   useEffect(() => autoSyncCasts(), [])
   return (
-    <div className="mx-auto flex min-h-dvh max-w-3xl flex-col">
+    <div className="mx-auto flex min-h-app max-w-3xl flex-col">
       <div className="flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))]">
         <Outlet />
       </div>

@@ -44,6 +44,18 @@
   }
 }
 
+/*
+ * Alto mínimo de la app. Instalada en la pantalla de inicio (iOS), 100dvh a veces sale más corto
+ * que la pantalla; en las páginas con poco contenido la barra inferior quedaba entonces flotando
+ * con un hueco debajo. Ahí no hay barras del navegador, así que se toma también el alto grande (lvh).
+ */
+@utility min-h-app {
+  min-height: 100dvh;
+  @media (display-mode: standalone) {
+    min-height: max(100dvh, 100lvh);
+  }
+}
+
 @utility no-scrollbar {
   scrollbar-width: none;
   &::-webkit-scrollbar { display: none; }
