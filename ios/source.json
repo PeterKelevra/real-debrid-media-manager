@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.6",
+          "buildVersion": "131",
+          "date": "2026-12-16",
+          "localizedDescription": "Seguir viendo en Biblioteca para retomar lo que dejaste a medias, valoraciones que faltaban en algunos títulos, icono de descargado antes del año y, en el reproductor, los tiempos debajo de la barra de progreso.",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.6/RDManager-1.6.ipa",
+          "size": 20153018,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.5.1",
           "buildVersion": "128",
           "date": "2026-12-16",
