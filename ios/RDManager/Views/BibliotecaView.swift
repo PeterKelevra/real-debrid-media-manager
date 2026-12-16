@@ -23,6 +23,8 @@ enum LibraryRoute: Hashable {
     /// Sin conexión: un archivo guardado en el dispositivo, o los archivos guardados de un título
     case offlineFile(OfflineItem)
     case offlineTitle(MetaPreview)
+    /// Seguir viendo: vuelve a abrir el reproductor en un archivo que se dejó a medias
+    case resume(WatchEntry)
 }
 
 /// Torrent (y archivo, si es una colección) que se está asociando a mano.
@@ -133,6 +135,11 @@ struct BibliotecaView: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
+                // Lo que está a medias del tipo elegido; al buscar se oculta
+                if words.isEmpty {
+                    ContinueWatchingRow(hashes: Set(torrents.map { $0.hash.lowercased() }), online: network.online, type: type)
+                        .padding(.top, 8)
+                }
                 // Sin conexión no se consulta Real-Debrid: solo lo guardado en el dispositivo
                 if !network.online {
                     OfflineLibraryView(type: type, words: words, sort: sort)
@@ -221,13 +228,18 @@ struct BibliotecaView: View {
                     PlayFileView(title: item.title, directURL: item.localURL, progressKey: "offline|\(item.id)")
                 case .offlineTitle(let m):
                     OfflineTitleView(meta: m)
+                case .resume(let e):
+                    PlayFileView(title: e.title, link: e.link,
+                                 directURL: ContinueWatchingRow.offlineItem(e, in: offline.items)?.localURL
+                                     ?? e.directURL.flatMap { URL(string: $0) },
+                                 imdbId: e.imdbId, mediaType: e.mediaType, progressKey: e.key)
                 case .fileDetail(let t, let fileId, let m):
                     TorrentDetailView(torrent: t, meta: m, fileId: fileId)
                 case .file(let name, let link, let imdbId, let type, let progressKey):
                     PlayFileView(title: name, link: link, imdbId: imdbId, mediaType: type, progressKey: progressKey)
                 }
             }
-            .sheet(item: $assigning, onDismiss: { Task { await loadInfos() } }) { target in
+            .sheet(item: $assigning, onDismiss: { Task { await loadInfos(); await index.fillRatings() } }) { target in
                 AssignTitleView(torrent: target.torrent, fileId: target.fileId)
             }
             .refreshable { await refresh() }
@@ -321,6 +333,7 @@ struct BibliotecaView: View {
         CastStore.shared.pruneCasts(keeping: Set(torrents.map { $0.hash.lowercased() }))
         await index.identify(torrents, casts: CastStore.shared.records)
         await loadInfos()
+        await index.fillRatings()
     }
 
     /// Carga el detalle de los torrents con archivos asociados (una sola vez por torrent).
@@ -337,7 +350,7 @@ struct BibliotecaView: View {
 }
 
 /// Carátula de la biblioteca: insignia de DMM Cast arriba, lápiz para editar la identificación abajo a la
-/// derecha, y a la derecha de año y valoración, el estado de descarga sin conexión.
+/// derecha, y debajo, el estado de descarga sin conexión antes del año y la valoración a la derecha.
 struct PosterCard: View {
     let meta: MetaPreview
     var offline: Bool = false
@@ -372,14 +385,9 @@ struct PosterCard: View {
                     }
                 }
             VStack(alignment: .leading, spacing: 2) {
-            // Como en Explorar: primero el título; debajo, el año a la izquierda y la valoración a la derecha
+            // Primero el título; debajo, el estado sin conexión y el año a la izquierda, y la valoración a la derecha
             Text(meta.name).font(.caption).lineLimit(2)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                if let year = meta.releaseInfo { Text(year).lineLimit(1) }
-                Spacer(minLength: 0)
-                if let rating = meta.imdbRating, !rating.isEmpty {
-                    RatingText(rating: rating)
-                }
                 if let downloading {
                     Text("\(downloading)%")
                         .foregroundStyle(Theme.accent)
@@ -387,6 +395,11 @@ struct PosterCard: View {
                     Image(systemName: "internaldrive.fill")
                         .foregroundStyle(Theme.accent)
                         .accessibilityLabel("Disponible sin conexión")
+                }
+                if let year = meta.releaseInfo { Text(year).lineLimit(1) }
+                Spacer(minLength: 0)
+                if let rating = meta.imdbRating, !rating.isEmpty {
+                    RatingText(rating: rating)
                 }
             }
             .font(.caption2)

@@ -22,6 +22,13 @@ enum PlaybackProgress {
         UserDefaults.standard.set(map, forKey: storeKey)
     }
 
+    /// Olvida la posición de un archivo (al quitarlo de "Seguir viendo").
+    static func forget(_ key: String) {
+        var map = all()
+        map[key] = nil
+        UserDefaults.standard.set(map, forKey: storeKey)
+    }
+
     private static func all() -> [String: Double] {
         UserDefaults.standard.dictionary(forKey: storeKey) as? [String: Double] ?? [:]
     }
@@ -97,8 +104,12 @@ final class PlayerController: ObservableObject {
     /// Preferencias guardadas del archivo, pendientes de aplicar cuando VLC conozca sus pistas
     private var pendingPrefs: PlaybackPrefs?
 
-    func load(_ url: URL, progressKey: String?) {
+    /// Datos del archivo para apuntarlo en "Seguir viendo" (sin ellos solo se recuerda la posición)
+    private var watch: WatchSource?
+
+    func load(_ url: URL, progressKey: String?, watch: WatchSource? = nil) {
         self.progressKey = progressKey
+        self.watch = watch
         resumeAt = progressKey.flatMap { PlaybackProgress.position($0) }
         pendingPrefs = progressKey.flatMap { PlaybackPrefsStore.get($0) }
         if let external = pendingPrefs?.subtitle, external.hasPrefix("ext:") {
@@ -277,6 +288,9 @@ final class PlayerController: ObservableObject {
         guard force || abs(currentTime - lastSaved) >= 5 else { return }
         lastSaved = currentTime
         PlaybackProgress.save(key, seconds: currentTime, duration: duration)
+        if let watch {
+            WatchingStore.shared.record(key, source: watch, seconds: currentTime, duration: duration)
+        }
     }
 
     private func startTimer() {

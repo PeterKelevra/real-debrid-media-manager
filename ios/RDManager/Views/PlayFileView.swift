@@ -127,10 +127,18 @@ struct PlayFileView: View {
                 )
                 .tint(Theme.accent)
 
+                // Debajo de la barra: transcurrido a la izquierda y duración a la derecha
                 HStack {
                     Text(format(scrubbing.map { $0 * player.duration } ?? player.currentTime))
                     Spacer()
                     Text(format(player.duration))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.white)
+
+                // Y debajo, los botones: audio, subtítulos y pantalla completa
+                HStack(spacing: 4) {
+                    Spacer()
                     // El altavoz solo sale si el archivo trae más de una pista de audio
                     if player.audioNames.count > 1 {
                         Button {
@@ -140,7 +148,6 @@ struct PlayFileView: View {
                                 .font(.title3)
                                 .frame(width: 40, height: 40)
                         }
-                        .padding(.leading, 10)
                         .accessibilityLabel("Audio")
                     }
                     Button {
@@ -150,7 +157,6 @@ struct PlayFileView: View {
                             .font(.title3)
                             .frame(width: 40, height: 40)
                     }
-                    .padding(.leading, player.audioNames.count > 1 ? 0 : 10)
                     .accessibilityLabel("Subtítulos")
                     Button {
                         toggleFullscreen()
@@ -159,6 +165,7 @@ struct PlayFileView: View {
                             .font(.title3)
                             .frame(width: 40, height: 40)
                     }
+                    .accessibilityLabel(fullscreen ? "Salir de pantalla completa" : "Pantalla completa")
                 }
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.white)
@@ -351,7 +358,10 @@ struct PlayFileView: View {
             return
         }
         if let url {
-            player.load(url, progressKey: progressKey)
+            // Las copias del dispositivo se vuelven a buscar por su clave: su ruta cambia entre instalaciones
+            let direct = link == nil && !url.isFileURL ? url.absoluteString : nil
+            player.load(url, progressKey: progressKey,
+                        watch: WatchSource(title: title, link: link, directURL: direct, imdbId: imdbId, mediaType: mediaType))
             // Volver a cargar el subtítulo de OpenSubtitles que se eligió para este archivo
             if let external = player.takePendingExternalSubtitle(), let u = URL(string: external),
                let file = try? await Subtitles.download(u) {

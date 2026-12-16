@@ -76,6 +76,32 @@ final class LibraryIndex: ObservableObject {
         }
     }
 
+    /// Títulos cuya valoración ya se pidió en esta sesión (los que no tienen no se piden en cada recarga)
+    private var ratingTried: Set<String> = []
+
+    /// Completa la valoración de los títulos que no la tienen: la búsqueda de Cinemeta (identificación por
+    /// nombre y asociación a mano) no la trae; la ficha del título sí.
+    func fillRatings() async {
+        let missing = (Array(identified.values) + Array(fileIdentified.values))
+            .filter { ($0.imdbRating ?? "").isEmpty }
+        var ratings: [String: String] = [:]
+        for m in missing {
+            let id = "\(m.type.rawValue):\(m.id)"
+            guard ratingTried.insert(id).inserted else { continue }
+            if let r = (try? await Cinemeta.shared.meta(type: m.type, id: m.id))?.imdbRating, !r.isEmpty {
+                ratings[id] = r
+            }
+        }
+        guard !ratings.isEmpty else { return }
+        func filled(_ m: MetaPreview) -> MetaPreview {
+            guard (m.imdbRating ?? "").isEmpty, let r = ratings["\(m.type.rawValue):\(m.id)"] else { return m }
+            return MetaPreview(id: m.id, name: m.name, poster: m.poster, releaseInfo: m.releaseInfo, imdbRating: r, type: m.type)
+        }
+        identified = identified.mapValues(filled)
+        fileIdentified = fileIdentified.mapValues(filled)
+        save()
+    }
+
     /// Asocia el torrent a un título elegido por el usuario (prevalece sobre la identificación automática).
     func assign(torrent hash: String, meta: MetaPreview) {
         let h = hash.lowercased()
