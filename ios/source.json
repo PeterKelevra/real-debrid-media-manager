@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.5.1",
+          "buildVersion": "128",
+          "date": "2026-12-16",
+          "localizedDescription": "Descargas: título en la barra y selección múltiple para borrar varias a la vez.",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.5.1/RDManager-1.5.1.ipa",
+          "size": 20099864,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.5",
           "buildVersion": "125",
           "date": "2026-12-16",
