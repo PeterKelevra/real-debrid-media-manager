@@ -1,13 +1,17 @@
+import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { Download, Loader2, AlertCircle } from 'lucide-react'
+import { Download, Loader2, AlertCircle, CheckSquare, Square, Trash2 } from 'lucide-react'
 import { SwipeRow } from '../components/SwipeRow'
-import { EmptyState, ProgressBar, TopBar } from '../components/ui'
+import { Button, EmptyState, ProgressBar, Sheet, TopBar } from '../components/ui'
 import { cancelOfflineDownload, removeOffline, useOfflineProgress } from '../offline/store'
 import { useSettings } from '../store/settings'
 import { formatBytes } from '../lib/utils'
 import { toast } from '../store/toast'
 
-/** Descargas para ver sin conexión: en curso y ya guardadas. Deslizar una fila la borra. */
+/**
+ * Descargas para ver sin conexión: en curso y ya guardadas. Deslizar una fila la borra;
+ * con el botón de seleccionar de la barra se marcan varias y se borran a la vez (como en Fuentes).
+ */
 export default function DescargasPage() {
   const navigate = useNavigate()
   // Borrar es inmediato, sin confirmación. Si falla, la fila vuelve a su sitio (back).
@@ -26,6 +30,56 @@ export default function DescargasPage() {
   const done = Object.values(offline).sort((a, b) => b.createdAt - a.createdAt)
   const running = Object.entries(active)
 
+  // Selección múltiple: las claves llevan prefijo para distinguir en curso (run:) de guardadas (done:)
+  const [selecting, setSelecting] = useState(false)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const allIds = [...running.map(([key]) => `run:${key}`), ...done.map((d) => `done:${d.key}`)]
+  // Solo cuentan las que siguen en la lista (una descarga puede terminar mientras se selecciona)
+  const chosen = allIds.filter((id) => selected.has(id))
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  function exitSelect() {
+    setSelecting(false)
+    setSelected(new Set())
+  }
+
+  async function removeSelected() {
+    setDeleting(true)
+    let failed = 0
+    // De una en una: cada borrado reescribe la lista guardada
+    for (const id of chosen) {
+      try {
+        if (id.startsWith('run:')) await cancelOfflineDownload(id.slice(4))
+        else await removeOffline(id.slice(5))
+      } catch {
+        failed++
+      }
+    }
+    setDeleting(false)
+    setConfirmOpen(false)
+    exitSelect()
+    if (failed) toast.error(`No se pudieron borrar ${failed}`)
+    else toast.success(chosen.length === 1 ? 'Descarga borrada' : `${chosen.length} descargas borradas`)
+  }
+
+  const check = (id: string) =>
+    selected.has(id) ? (
+      <CheckSquare className="size-5 shrink-0 text-emerald-400" />
+    ) : (
+      <Square className="size-5 shrink-0 text-zinc-600" />
+    )
+  const rowCls = 'flex w-full items-center gap-3 px-4 py-3 text-left active:bg-zinc-900'
+
   if (!done.length && !running.length) {
     return (
       <>
@@ -39,12 +93,37 @@ export default function DescargasPage() {
 
   return (
     <>
-      <TopBar title="Descargas" />
+      <TopBar
+        title={selecting ? `${chosen.length} seleccionadas` : 'Descargas'}
+        right={
+          selecting ? (
+            <Button variant="ghost" onClick={exitSelect}>
+              Cancelar
+            </Button>
+          ) : (
+            <button
+              onClick={() => setSelecting(true)}
+              className="flex size-11 items-center justify-center rounded-full active:bg-zinc-800"
+              aria-label="Seleccionar"
+            >
+              <CheckSquare className="size-5" />
+            </button>
+          )
+        }
+      />
       <ul className="divide-y divide-white/5">
         {running.map(([key, d]) => {
           const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
+          const Row = selecting ? SelectRow : SwipeRow
           return (
-            <SwipeRow key={`run:${key}`} onOpen={() => undefined} onDelete={(back) => remove(key, true, back)}>
+            <Row
+              key={`run:${key}`}
+              onOpen={() => undefined}
+              onDelete={(back) => remove(key, true, back)}
+              onToggle={() => toggle(`run:${key}`)}
+              className={rowCls}
+            >
+                {selecting ? check(`run:${key}`) : null}
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                   {d.error ? (
                     <AlertCircle className="size-5 shrink-0 text-red-400" />
@@ -67,12 +146,16 @@ export default function DescargasPage() {
                     )}
                   </div>
                 </div>
-            </SwipeRow>
+            </Row>
           )
         })}
-        {done.map((d) => (
-            <SwipeRow
+        {done.map((d) => {
+          const Row = selecting ? SelectRow : SwipeRow
+          return (
+            <Row
               key={d.key}
+              onToggle={() => toggle(`done:${d.key}`)}
+              className={rowCls}
               onOpen={() => {
                 // Clave hash|archivo: se abre igual que cualquier enlace de torrent (la pantalla detecta la copia)
                 const [hash, fileId] = d.key.split('|')
@@ -80,6 +163,7 @@ export default function DescargasPage() {
               }}
               onDelete={(back) => remove(d.key, false, back)}
             >
+                {selecting ? check(`done:${d.key}`) : null}
                 {d.poster ? (
                   <img src={d.poster} alt="" className="aspect-[2/3] w-10 shrink-0 rounded-md object-cover" />
                 ) : (
@@ -90,10 +174,60 @@ export default function DescargasPage() {
                   <p className="mt-0.5 truncate text-[11px] text-zinc-500">{d.filename}</p>
                   <p className="text-[11px] text-zinc-500">{formatBytes(d.size)}</p>
                 </div>
-            </SwipeRow>
-        ))}
+            </Row>
+          )
+        })}
       </ul>
 
+      {selecting ? (
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30 mx-auto flex max-w-3xl gap-2 border-t border-white/5 bg-zinc-900/95 p-3 backdrop-blur">
+          <Button
+            className="flex-1"
+            onClick={() => setSelected(chosen.length === allIds.length ? new Set() : new Set(allIds))}
+          >
+            {chosen.length === allIds.length ? 'Ninguna' : 'Todas'}
+          </Button>
+          <Button variant="danger" className="flex-1" disabled={chosen.length === 0} onClick={() => setConfirmOpen(true)}>
+            <Trash2 className="size-4" /> Borrar ({chosen.length})
+          </Button>
+        </div>
+      ) : null}
+
+      <Sheet open={confirmOpen} onClose={() => setConfirmOpen(false)} title="¿Borrar descargas?">
+        <p className="text-sm text-zinc-400">
+          Se borrarán {chosen.length} descargas de este dispositivo (las que estén en curso se cancelan). Tus torrents de
+          Real-Debrid no se tocan.
+        </p>
+        <div className="mt-5 flex gap-2">
+          <Button className="flex-1" onClick={() => setConfirmOpen(false)}>
+            Cancelar
+          </Button>
+          <Button variant="danger" className="flex-1" loading={deleting} onClick={removeSelected}>
+            Borrar
+          </Button>
+        </div>
+      </Sheet>
     </>
+  )
+}
+
+/** Fila en modo selección: tocarla la marca o desmarca (sin deslizar). Mismas props que SwipeRow. */
+function SelectRow({
+  onToggle,
+  className,
+  children,
+}: {
+  onToggle: () => void
+  className: string
+  children: ReactNode
+  onOpen?: () => void
+  onDelete?: (back: () => void) => void
+}) {
+  return (
+    <li>
+      <button onClick={onToggle} className={className}>
+        {children}
+      </button>
+    </li>
   )
 }
