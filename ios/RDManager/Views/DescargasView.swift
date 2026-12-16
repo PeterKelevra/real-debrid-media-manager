@@ -24,6 +24,11 @@ struct DescargasView: View {
             + store.items.sorted { $0.createdAt > $1.createdAt }.map(Row.saved)
     }
 
+    /// Modo selección y filas marcadas (por id de fila)
+    @State private var selecting = false
+    @State private var selected: Set<String> = []
+    @State private var confirmDelete = false
+
     /// Pila de navegación de la pestaña (la vacía ContentView para volver a la pantalla principal)
     @Binding var path: NavigationPath
 
@@ -31,10 +36,69 @@ struct DescargasView: View {
         NavigationStack(path: $path) {
             List {
                 ForEach(rows) { row in
-                    rowView(row)
+                    if selecting {
+                        // En modo selección, tocar la fila la marca o desmarca
+                        Button {
+                            toggle(row.id)
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: selected.contains(row.id) ? "checkmark.square.fill" : "square")
+                                    .foregroundStyle(selected.contains(row.id) ? Theme.accent : Theme.textSecondary)
+                                selectRow(row)
+                                Spacer(minLength: 0)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        rowView(row)
+                    }
                 }
             }
             .contentMargins(.top, 0, for: .scrollContent)
+            .navigationTitle(selecting ? "\(chosen.count) seleccionadas" : "Descargas")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Como en Fuentes: seleccionar varias y borrarlas a la vez
+                ToolbarItem(placement: .topBarTrailing) {
+                    if selecting {
+                        Button("Cancelar") { exitSelect() }
+                    } else {
+                        Button {
+                            selecting = true
+                        } label: {
+                            Image(systemName: "checkmark.square")
+                        }
+                        .disabled(rows.isEmpty)
+                        .accessibilityLabel("Seleccionar")
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                if selecting {
+                    HStack(spacing: 12) {
+                        Button(chosen.count == rows.count ? "Ninguna" : "Todas") {
+                            selected = chosen.count == rows.count ? [] : Set(rows.map(\.id))
+                        }
+                        .buttonStyle(AppButtonStyle(color: Theme.textSecondary))
+                        Button {
+                            confirmDelete = true
+                        } label: {
+                            Label("Borrar (\(chosen.count))", systemImage: "trash")
+                        }
+                        .buttonStyle(AppButtonStyle(color: .red))
+                        .disabled(chosen.isEmpty)
+                    }
+                    .padding()
+                    .background(.ultraThinMaterial)
+                }
+            }
+            .confirmationDialog("¿Borrar descargas?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Borrar \(chosen.count)", role: .destructive) { deleteSelected() }
+                Button("Cancelar", role: .cancel) {}
+            } message: {
+                Text("Se borrarán \(chosen.count) descargas de este dispositivo (las que estén en curso se cancelan). Tus torrents de Real-Debrid no se tocan.")
+            }
             .overlay {
                 if rows.isEmpty {
                     ContentUnavailableView("Sin descargas", systemImage: "arrow.down.circle",
@@ -48,6 +112,51 @@ struct DescargasView: View {
         }
         // Las pantallas apiladas heredan el color de aquí (la barra inferior cambia el suyo)
         .tint(Theme.accent)
+    }
+
+    /// Filas marcadas que siguen en la lista (una descarga puede terminar mientras se selecciona).
+    private var chosen: [Row] { rows.filter { selected.contains($0.id) } }
+
+    private func toggle(_ id: String) {
+        if selected.contains(id) { selected.remove(id) } else { selected.insert(id) }
+    }
+
+    private func exitSelect() {
+        selecting = false
+        selected = []
+    }
+
+    private func deleteSelected() {
+        for row in chosen {
+            switch row {
+            case .running(let d): store.dismiss(d.id)
+            case .saved(let item): store.remove(item)
+            }
+        }
+        exitSelect()
+    }
+
+    /// Fila resumida para el modo selección: carátula, título y estado o tamaño.
+    private func selectRow(_ row: Row) -> some View {
+        let (key, title, detail): (String, String, String) = {
+            switch row {
+            case .running(let d):
+                return (d.key, d.title, d.error ?? (d.paused ? "En pausa" : "Descargando \(Int(d.progress * 100))%"))
+            case .saved(let item):
+                return (item.key, item.title, ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
+            }
+        }()
+        let m = meta(key)
+        return HStack(alignment: .top, spacing: 12) {
+            PosterImage(url: m?.poster, cornerRadius: 6)
+                .frame(width: 40)
+            VStack(alignment: .leading, spacing: 4) {
+                Text((m?.name ?? title).wrapFriendly).lineLimit(2)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
     }
 
     /// Metadatos identificados del torrent o del archivo ("hash|fileId"), como en la biblioteca.
