@@ -48,6 +48,15 @@ struct ContentView: View {
                     .tag(4)
             }
             .tint(inDetail ? Theme.tabInactive : Theme.accent)
+            #if DEBUG
+            // Para probar el reproductor en el simulador: `-debugResume` abre el primer "Seguir viendo"
+            .task {
+                guard ProcessInfo.processInfo.arguments.contains("-debugResume"),
+                      let entry = WatchingStore.shared.entries.first else { return }
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                paths[0].append(LibraryRoute.resume(entry))
+            }
+            #endif
             .task {
                 // Como la web: al abrir la app se sincroniza en silencio si DMM Cast está activado
                 if castEnabled { await CastStore.shared.sync() }

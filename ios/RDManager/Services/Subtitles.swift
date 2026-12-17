@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Subtítulos del addon público de OpenSubtitles para Stremio (español e inglés), como en la web.
 enum Subtitles {
@@ -46,12 +47,27 @@ enum Subtitles {
         return out
     }
 
-    /// Descarga el SRT a un archivo temporal para que VLC lo cargue como subtítulo.
+    /// Descarga el SRT y lo guarda en el dispositivo para que VLC lo cargue como subtítulo.
+    /// Si ya se descargó antes, se usa la copia guardada (también sin conexión).
     static func download(_ url: URL) async throws -> URL {
+        let dest = cachedFile(url)
+        if FileManager.default.fileExists(atPath: dest.path) { return dest }
         let (data, _) = try await URLSession.shared.data(from: url)
-        let dest = FileManager.default.temporaryDirectory.appendingPathComponent("sub-\(UUID().uuidString).srt")
+        try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: dest)
         return dest
+    }
+
+    /// Borra la copia guardada de un subtítulo.
+    static func removeCached(_ url: URL) {
+        try? FileManager.default.removeItem(at: cachedFile(url))
+    }
+
+    private static func cachedFile(_ url: URL) -> URL {
+        let hash = SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Subtitles", isDirectory: true)
+        return dir.appendingPathComponent("\(hash.prefix(32)).srt")
     }
 
     private static func detailName(_ group: String?, _ file: String?) -> String? {
