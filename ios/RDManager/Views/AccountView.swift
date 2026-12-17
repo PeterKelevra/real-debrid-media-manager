@@ -119,6 +119,14 @@ struct AccountView: View {
                 if let errorText {
                     Section { ErrorNotice(message: errorText, need: "Los datos de tu cuenta necesitan conexión a internet.") }
                 }
+                Section("Aplicación") {
+                    LabeledContent("Versión", value: BuildInfo.version)
+                    if let date = BuildInfo.date {
+                        LabeledContent("Compilada", value: date.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    LabeledContent("Identificador", value: BuildInfo.identifier)
+                        .textSelection(.enabled)
+                }
                 Section {
                     Button("Cerrar sesión", role: .destructive) { confirmLogout = true }
                 } footer: {
@@ -190,4 +198,23 @@ struct AccountView: View {
             errorText = error.userMessage
         }
     }
+}
+
+/// Datos de la build instalada, para saber qué versión y qué copia (SideStore o firmada) se está usando.
+enum BuildInfo {
+    /// Versión y número de build, p. ej. «1.6.1 (136)»
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(version) (\(build))"
+    }
+
+    /// Fecha del ejecutable: la de compilación (si la app se vuelve a firmar al instalarla, la de esa firma)
+    static var date: Date? {
+        guard let url = Bundle.main.executableURL else { return nil }
+        return try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
+    static var identifier: String { Bundle.main.bundleIdentifier ?? "?" }
 }
