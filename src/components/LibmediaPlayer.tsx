@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import AVPlayer, { AVPlayerSupportedCodecs, Events } from '@libmedia/avplayer'
-import { AudioLines, Captions, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { AudioLines, Captions, Maximize, Pause, Play, RotateCcw, RotateCw, TriangleAlert, X } from 'lucide-react'
 import { subtitleVttFile, type SubtitleOption } from '../api/subtitles'
 import { platform } from '../lib/utils'
 import { useSettings, type WatchItem } from '../store/settings'
@@ -499,13 +499,19 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   }
 
   useEffect(() => {
-    if (!playing || !showUi || seeking !== null) return
-    const t = setTimeout(() => setShowUi(false), 3000)
+    if (!playing || !showUi || seeking !== null || audioPanel || subPanel) return
+    const t = setTimeout(() => setShowUi(false), 4000)
     return () => clearTimeout(t)
-  }, [playing, showUi, seeking])
+  }, [playing, showUi, seeking, audioPanel, subPanel])
 
   // Un toque alterna los controles; dos toques seguidos al mismo lado saltan 10 s
   function onZoneTap(e: React.PointerEvent<HTMLDivElement>) {
+    // Con un panel de pistas abierto, tocar fuera solo lo cierra
+    if (audioPanel || subPanel) {
+      setAudioPanel(false)
+      setSubPanel(false)
+      return
+    }
     const rect = e.currentTarget.getBoundingClientRect()
     const side: 'left' | 'right' = e.clientX - rect.left < rect.width / 2 ? 'left' : 'right'
     const now = Date.now()
@@ -532,196 +538,250 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
   // Con una sola pista de audio no hay nada que elegir
   const hasAudios = audios.length > 1
   const activeAudio = wantAudio ?? defaultAudio
-  // Texto de la pista elegida: el selector se ajusta a él (sin el ancho de la opción más larga)
-  const chosenLabel =
-    effective === 'none'
-      ? 'Sin subtítulos'
-      : effective.startsWith('emb:')
-        ? embedded.find((e) => `emb:${e.id}` === effective)?.label ?? ''
-        : subs.find((o) => `ext:${o.id}` === effective)?.label ?? ''
+
+  const controlsVisible = ready && showUi && !error
+  // Márgenes de los controles: a pantalla completa se apartan de la barra de estado, la muesca y el indicador de inicio
+  const sidePad = expanded ? 'px-[max(1.25rem,env(safe-area-inset-left),env(safe-area-inset-right))]' : 'px-3'
+  const topPad = expanded ? 'pt-[calc(env(safe-area-inset-top)+0.75rem)]' : 'pt-2'
 
   return (
-    <>
-      <div
-        className={
-          expanded
-            ? 'fixed inset-0 z-50 bg-black'
-            : 'relative -mx-4 aspect-video bg-black sm:mx-0 sm:overflow-hidden sm:rounded-2xl'
-        }
-      >
-        {/* El vídeo ocupa toda el área; la barra de controles va encima, abajo */}
-        <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
+    <div
+      className={
+        expanded
+          ? 'to-screen-bottom fixed inset-0 z-50 touch-manipulation overflow-hidden bg-black text-white select-none'
+          : 'relative -mx-4 aspect-video touch-manipulation overflow-hidden bg-black text-white select-none sm:mx-0 sm:rounded-2xl'
+      }
+    >
+      {/* El vídeo ocupa toda el área; los controles van encima */}
+      <div ref={containerRef} className="absolute inset-0 overflow-hidden" />
 
-        {/* Zona de toques: toda el área del vídeo (un toque alterna los controles, doble toque salta) */}
-        <div onPointerUp={onZoneTap} className="absolute inset-0 z-[1] select-none" aria-hidden />
+      {/* Zona de toques: toda el área del vídeo (un toque alterna los controles, doble toque salta) */}
+      <div onPointerUp={onZoneTap} className="absolute inset-0 z-[1]" aria-hidden />
 
-        {skipFlash ? (
-          <div
-            className={`pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 rounded-full bg-black/60 px-4 py-2 text-sm font-semibold text-white ${
-              skipFlash.side === 'left' ? 'left-8' : 'right-8'
-            }`}
-          >
-            {skipFlash.text}
-          </div>
-        ) : null}
-
-        {loading && !error ? (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center gap-2 text-sm text-zinc-300">
-            <Spinner /> {stage}
-          </div>
-        ) : null}
-
-
-        {error ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/80 p-6 text-center text-sm">
-            <p className="break-words">libmedia no pudo reproducir este archivo ({stage}): {error}</p>
-          </div>
-        ) : null}
-
-        {/* Capa de controles: no captura toques en el vacío (se pasa al vídeo) */}
+      {skipFlash ? (
         <div
-          // inert: oculta la capa también para los toques (los hijos con pointer-events-auto no lo heredan)
-          inert={!ready || !showUi || !!error}
-          className={`absolute inset-0 z-[2] flex flex-col justify-between transition-opacity duration-200 ${
-            ready && showUi && !error ? 'opacity-100' : 'pointer-events-none opacity-0'
+          className={`pointer-events-none absolute top-1/2 z-[2] -translate-y-1/2 rounded-full bg-black/60 px-4 py-2 text-sm font-semibold ${
+            skipFlash.side === 'left' ? 'left-10' : 'right-10'
           }`}
         >
-          {hasSubs || hasAudios ? (
-            <div className="relative m-2 flex gap-2 self-end">
-              {hasAudios ? (
-                <button
-                  onClick={() => {
-                    setAudioPanel((v) => !v)
-                    setSubPanel(false)
-                  }}
-                  aria-label="Audio"
-                  aria-expanded={audioPanel}
-                  title={audios.find((t) => t.id === activeAudio)?.label}
-                  className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/40"
-                >
-                  <AudioLines className="size-5 text-white drop-shadow" aria-hidden />
-                </button>
-              ) : null}
-              {hasSubs ? (
-                <button
-                  onClick={() => {
-                    setSubPanel((v) => !v)
-                    setAudioPanel(false)
-                  }}
-                  aria-label="Subtítulos"
-                  aria-expanded={subPanel}
-                  title={chosenLabel}
-                  className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/40"
-                >
-                  <Captions className={`size-5 drop-shadow ${effective === 'none' ? 'text-zinc-500' : 'text-white'}`} aria-hidden />
-                </button>
-              ) : null}
-              {audioPanel ? (
-                <div className="pointer-events-auto absolute right-0 top-12 z-[3] w-72 max-w-[80vw] rounded-2xl bg-zinc-900/95 p-2 text-sm text-zinc-100 shadow-xl">
-                  <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Audio</p>
-                  <ul className="max-h-56 overflow-y-auto">
-                    {audios.map((t) => (
-                      <TrackOption key={t.id} active={t.id === activeAudio} onPick={() => onChooseAudio(t)}>
-                        {t.label}
-                      </TrackOption>
-                    ))}
-                  </ul>
-                  {!started ? <p className="px-2 pt-1 text-xs text-zinc-500">Se aplica al empezar a reproducir.</p> : null}
-                </div>
-              ) : null}
-              {subPanel ? (
-                <div className="pointer-events-auto absolute right-0 top-12 z-[3] w-72 max-w-[80vw] rounded-2xl bg-zinc-900/95 p-2 text-sm text-zinc-100 shadow-xl">
-                  <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Subtítulos</p>
-                  <ul className="max-h-56 overflow-y-auto">
-                    <TrackOption active={effective === 'none'} onPick={() => onChoose('none')}>
-                      Sin subtítulos
-                    </TrackOption>
-                    {embedded.length ? (
-                      <li className="px-2 pt-2 text-xs text-zinc-500">Incluidos en el archivo</li>
-                    ) : null}
-                    {embedded.map((e) => (
-                      <TrackOption key={`emb:${e.id}`} active={effective === `emb:${e.id}`} onPick={() => onChoose(`emb:${e.id}`)}>
-                        {e.label}
-                      </TrackOption>
-                    ))}
-                    {subs.length ? <li className="px-2 pt-2 text-xs text-zinc-500">Búsqueda</li> : null}
-                    {subs.map((o) => (
-                      <TrackOption key={`ext:${o.id}`} active={effective === `ext:${o.id}`} onPick={() => onChoose(`ext:${o.id}`)}>
-                        {o.label}
-                      </TrackOption>
-                    ))}
-                  </ul>
-                  {effective !== 'none' ? (
-                    <div className="mt-2 flex items-center justify-between border-t border-white/10 px-2 pt-2">
-                      <span className="text-xs text-zinc-400">Retardo</span>
-                      <div className="flex items-center gap-1">
-                        <button onClick={() => nudgeDelay(-100)} aria-label="Adelantar subtítulos 0,1 segundos" className="size-8 rounded-full bg-white/10 active:bg-white/20">−</button>
-                        <span className="min-w-14 text-center tabular-nums">{(subDelay / 1000).toFixed(1)} s</span>
-                        <button onClick={() => nudgeDelay(100)} aria-label="Retrasar subtítulos 0,1 segundos" className="size-8 rounded-full bg-white/10 active:bg-white/20">+</button>
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-          <div className="pointer-events-none flex flex-1 items-center justify-center gap-12">
-            <button
-              onClick={() => skip('left')}
-              disabled={!ready || !started}
-              aria-label="Retroceder 10 segundos"
-              className="pointer-events-auto relative flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
-            >
-              <RotateCcw className="size-11 stroke-[1.25]" />
-              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-sm font-bold" aria-hidden>10</span>
-            </button>
-            <button
-              onClick={togglePlay}
-              disabled={!ready}
-              aria-label={playing ? 'Pausar' : 'Reproducir'}
-              className="pointer-events-auto flex size-16 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
-            >
-              {playing ? <Pause className="size-8" /> : <Play className="size-8 translate-x-0.5" />}
-            </button>
-            <button
-              onClick={() => skip('right')}
-              disabled={!ready || !started}
-              aria-label="Avanzar 10 segundos"
-              className="pointer-events-auto relative flex size-12 items-center justify-center rounded-full bg-black/40 text-white disabled:opacity-40"
-            >
-              <RotateCw className="size-11 stroke-[1.25]" />
-              <span className="absolute inset-0 flex items-center justify-center pt-0.5 text-sm font-bold" aria-hidden>10</span>
-            </button>
-          </div>
+          {skipFlash.text}
+        </div>
+      ) : null}
 
-          <div className="pointer-events-auto flex items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pt-6 pb-3">
-            <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-zinc-300">{formatTime(shown)}</span>
-            <input
-              type="range"
-              min={0}
-              max={duration || 0}
-              step={1000}
-              value={shown}
-              disabled={!ready || !duration || !started}
-              aria-label="Posición"
-              onChange={(e) => setSeeking(Number(e.target.value))}
-              onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-              onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
-              className="h-1 min-w-0 flex-1 cursor-pointer accent-emerald-500"
-              style={{ backgroundSize: `${pct}% 100%` }}
-            />
-            <span className="w-12 shrink-0 text-[11px] tabular-nums text-zinc-400">{formatTime(duration)}</span>
-            <button
-              onClick={() => setExpanded((v) => !v)}
-              aria-label={expanded ? 'Salir de pantalla completa' : 'Pantalla completa'}
-              className="flex size-9 shrink-0 items-center justify-center rounded-full text-zinc-200"
-            >
-              {expanded ? <Minimize className="size-4" /> : <Maximize className="size-4" />}
+      {loading && !error ? (
+        <div className="pointer-events-none absolute inset-0 z-[2] flex flex-col items-center justify-center gap-3">
+          <Spinner className={expanded ? 'size-10 text-white' : 'size-6 text-white'} />
+          {stage ? <p className="text-sm text-zinc-300">{stage}</p> : null}
+        </div>
+      ) : null}
+
+      {error ? (
+        <div className="absolute inset-0 z-[4] flex flex-col items-center justify-center gap-3 bg-black/85 p-6 text-center text-sm">
+          <TriangleAlert className="size-8" />
+          <p className="max-w-md break-words">libmedia no pudo reproducir este archivo ({stage}): {error}</p>
+          {expanded ? (
+            <button onClick={() => setExpanded(false)} className="rounded-xl bg-emerald-500 px-5 py-2.5 font-semibold text-white">
+              Cerrar
             </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Controles: la capa no captura toques en el vacío (pasan a la zona de toques del vídeo) */}
+      <div
+        inert={!controlsVisible}
+        className={`pointer-events-none absolute inset-0 z-[3] flex flex-col bg-[linear-gradient(to_bottom,#000b,transparent_25%,transparent_70%,#000b)] transition-opacity duration-200 ${
+          controlsVisible ? 'opacity-100' : 'opacity-0'
+        }`}
+      >
+        <div className={`flex items-center gap-3 ${sidePad} ${topPad}`}>
+          {expanded ? (
+            <CircleButton label="Salir de pantalla completa" onClick={() => setExpanded(false)}>
+              <X className="size-5" />
+            </CircleButton>
+          ) : null}
+          <p className="min-w-0 flex-1 truncate font-semibold">{expanded ? watch?.name : null}</p>
+          {hasAudios ? (
+            <CircleButton
+              label="Audio"
+              expanded={audioPanel}
+              compact={!expanded}
+              onClick={() => {
+                setAudioPanel((v) => !v)
+                setSubPanel(false)
+              }}
+            >
+              <AudioLines className="size-5" />
+            </CircleButton>
+          ) : null}
+          {hasSubs ? (
+            <CircleButton
+              label="Subtítulos"
+              expanded={subPanel}
+              compact={!expanded}
+              onClick={() => {
+                setSubPanel((v) => !v)
+                setAudioPanel(false)
+              }}
+            >
+              <Captions className={`size-5 ${effective === 'none' ? 'opacity-50' : ''}`} />
+            </CircleButton>
+          ) : null}
+        </div>
+
+        <div className={`flex flex-1 items-center justify-center ${expanded ? 'gap-10' : 'gap-8'}`}>
+          <CircleButton
+            label="Retroceder 10 segundos"
+            size={expanded ? 'size-16' : 'size-12'}
+            onClick={() => skip('left')}
+            disabled={!ready || !started}
+          >
+            <SkipIcon back small={!expanded} />
+          </CircleButton>
+          <CircleButton label={playing ? 'Pausar' : 'Reproducir'} size={expanded ? 'size-21' : 'size-16'} onClick={togglePlay} disabled={!ready}>
+            {playing ? (
+              <Pause className={`fill-current ${expanded ? 'size-9' : 'size-7'}`} />
+            ) : (
+              <Play className={`translate-x-0.5 fill-current ${expanded ? 'size-9' : 'size-7'}`} />
+            )}
+          </CircleButton>
+          <CircleButton
+            label="Avanzar 10 segundos"
+            size={expanded ? 'size-16' : 'size-12'}
+            onClick={() => skip('right')}
+            disabled={!ready || !started}
+          >
+            <SkipIcon small={!expanded} />
+          </CircleButton>
+        </div>
+
+        <div className={`pointer-events-auto ${sidePad} ${expanded ? 'pb-[calc(env(safe-area-inset-bottom)+1rem)]' : 'pb-1.5'}`}>
+          <input
+            type="range"
+            className="seek w-full"
+            style={{ ['--pct' as string]: `${pct}%` }}
+            min={0}
+            max={duration || 0}
+            step={1000}
+            value={shown}
+            disabled={!ready || !duration || !started}
+            aria-label="Posición"
+            onChange={(e) => setSeeking(Number(e.target.value))}
+            onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+          />
+          <div className="flex items-center justify-between text-xs tabular-nums text-zinc-200">
+            <span>{formatTime(shown)}</span>
+            <span className="flex items-center gap-2">
+              -{formatTime(Math.max(0, duration - shown))}
+              {expanded ? null : (
+                <button onClick={() => setExpanded(true)} aria-label="Pantalla completa" title="Pantalla completa" className="flex size-8 items-center justify-center">
+                  <Maximize className="size-4" />
+                </button>
+              )}
+            </span>
           </div>
         </div>
       </div>
 
-    </>
+      {/* Paneles de pistas: bajo los botones de arriba a la derecha */}
+      {(audioPanel || subPanel) && controlsVisible ? (
+        <div className={`absolute top-0 right-0 z-[5] ${sidePad} ${topPad}`}>
+          <div className={`w-72 max-w-[80vw] rounded-2xl bg-zinc-900/95 p-2 text-sm text-zinc-100 shadow-xl backdrop-blur ${expanded ? 'mt-14' : 'mt-11'}`}>
+            {audioPanel ? (
+              <>
+                <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Audio</p>
+                <ul className={`overflow-y-auto ${expanded ? 'max-h-56' : 'max-h-24'}`}>
+                  {audios.map((t) => (
+                    <TrackOption key={t.id} active={t.id === activeAudio} onPick={() => onChooseAudio(t)}>
+                      {t.label}
+                    </TrackOption>
+                  ))}
+                </ul>
+                {!started ? <p className="px-2 pt-1 text-xs text-zinc-500">Se aplica al empezar a reproducir.</p> : null}
+              </>
+            ) : (
+              <>
+                <p className="px-2 pt-1 pb-1 text-xs font-semibold text-zinc-400">Subtítulos</p>
+                <ul className={`overflow-y-auto ${expanded ? 'max-h-56' : 'max-h-20'}`}>
+                  <TrackOption active={effective === 'none'} onPick={() => onChoose('none')}>
+                    Sin subtítulos
+                  </TrackOption>
+                  {embedded.length ? <li className="px-2 pt-2 text-xs text-zinc-500">Incluidos en el archivo</li> : null}
+                  {embedded.map((e) => (
+                    <TrackOption key={`emb:${e.id}`} active={effective === `emb:${e.id}`} onPick={() => onChoose(`emb:${e.id}`)}>
+                      {e.label}
+                    </TrackOption>
+                  ))}
+                  {subs.length ? <li className="px-2 pt-2 text-xs text-zinc-500">Búsqueda</li> : null}
+                  {subs.map((o) => (
+                    <TrackOption key={`ext:${o.id}`} active={effective === `ext:${o.id}`} onPick={() => onChoose(`ext:${o.id}`)}>
+                      {o.label}
+                    </TrackOption>
+                  ))}
+                </ul>
+                {effective !== 'none' ? (
+                  <div className="mt-2 flex items-center justify-between border-t border-white/10 px-2 pt-2">
+                    <span className="text-xs text-zinc-400">Retardo</span>
+                    <div className="flex items-center gap-1">
+                      <button onClick={() => nudgeDelay(-100)} aria-label="Adelantar subtítulos 0,1 segundos" className="size-8 rounded-full bg-white/10 active:bg-white/20">−</button>
+                      <span className="min-w-14 text-center tabular-nums">{(subDelay / 1000).toFixed(1)} s</span>
+                      <button onClick={() => nudgeDelay(100)} aria-label="Retrasar subtítulos 0,1 segundos" className="size-8 rounded-full bg-white/10 active:bg-white/20">+</button>
+                    </div>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** Botón redondo translúcido de los controles (mismo aspecto que el reproductor de webdav-player). */
+function CircleButton({
+  label,
+  onClick,
+  children,
+  size,
+  compact,
+  expanded,
+  disabled,
+}: {
+  label: string
+  onClick: () => void
+  children: React.ReactNode
+  size?: string
+  /** Algo más pequeño, para el reproductor sin expandir. */
+  compact?: boolean
+  /** Si abre un panel, si está abierto. */
+  expanded?: boolean
+  disabled?: boolean
+}) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+      aria-expanded={expanded}
+      title={label}
+      className={`pointer-events-auto flex shrink-0 items-center justify-center rounded-full bg-white/15 backdrop-blur-md active:bg-white/30 disabled:opacity-40 ${
+        size ?? (compact ? 'size-9' : 'size-11')
+      }`}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** Flecha circular de salto con los 10 segundos dentro. */
+function SkipIcon({ back, small }: { back?: boolean; small?: boolean }) {
+  const Icon = back ? RotateCcw : RotateCw
+  return (
+    <span className="relative flex items-center justify-center">
+      <Icon className={`stroke-[1.5] ${small ? 'size-7' : 'size-9'}`} />
+      <span className={`absolute pt-0.5 font-bold ${small ? 'text-[8px]' : 'text-[10px]'}`}>10</span>
+    </span>
   )
 }

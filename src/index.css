@@ -110,3 +110,41 @@
     }
   }
 }
+
+/* Ver src/lib/viewportGap.ts: baja el reproductor expandido hasta el borde real de la pantalla en iOS */
+.to-screen-bottom {
+  bottom: calc(-1 * var(--viewport-gap, 0px));
+}
+
+/* Barra de posición del reproductor */
+input[type='range'].seek {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 28px;
+  background: transparent;
+}
+input[type='range'].seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #fff var(--pct), #ffffff4d var(--pct));
+}
+input[type='range'].seek::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin-top: -7px;
+  border-radius: 50%;
+  background: #fff;
+}
+input[type='range'].seek::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, #fff var(--pct), #ffffff4d var(--pct));
+}
+input[type='range'].seek::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+}

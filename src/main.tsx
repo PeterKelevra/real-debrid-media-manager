@@ -7,6 +7,7 @@ import { RdError } from './api/realdebrid'
 import { useSettings } from './store/settings'
 import { toast } from './store/toast'
 import App from './App'
+import { watchViewportGap } from './lib/viewportGap'
 import './index.css'
 
 function handleAuthError(error: unknown) {
@@ -28,6 +29,8 @@ const queryClient = new QueryClient({
     },
   },
 })
+
+watchViewportGap()
 
 // Los ajustes se leen de IndexedDB: se espera a tenerlos antes de pintar (si no, el token parecería vacío)
 void useSettings.persist.rehydrate().then(() =>
