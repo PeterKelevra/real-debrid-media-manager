@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.7",
+          "buildVersion": "144",
+          "date": "2026-12-18",
+          "localizedDescription": "Reproductor nuevo con la interfaz de webdav-player; en la ficha de serie cada capítulo muestra su miniatura, sinopsis y los archivos que tienes; casilla «Es una serie» al asociar un torrent con varios vídeos; mejor identificación de títulos y capítulos; las descargas se recuperan tras cerrar la app; aviso cuando los buscadores no devuelven nada.",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.7/RDManager-1.7.ipa",
+          "size": 20286523,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.6.1",
           "buildVersion": "135",
           "date": "2026-12-16",
