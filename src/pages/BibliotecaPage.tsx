@@ -6,6 +6,7 @@ import { getMeta, type MediaType, type MetaPreview } from '../api/catalog'
 import { rd, type RdTorrent } from '../api/realdebrid'
 import { useCatalogSearch, useTorrentInfo, useTorrents } from '../hooks/rd'
 import { useLibraryMeta } from '../hooks/libraryMeta'
+import { parseEpisode } from '../hooks/seriesLibrary'
 import { guessTitle } from '../components/ImdbPicker'
 import { useSettings, type LibraryMetaSort } from '../store/settings'
 import { fileName, isVideo } from '../lib/utils'
@@ -221,13 +222,22 @@ export default function BibliotecaPage() {
   // Asociar título: al torrent entero o a un archivo concreto de una colección
   const [editing, setEditing] = useState<RdTorrent | null>(null)
   const [fileTarget, setFileTarget] = useState<number | null>(null)
-  // En un torrent con varios vídeos: asociar el torrent entero (una serie) en lugar de archivo a archivo
-  const [whole, setWhole] = useState(false)
+  // «Es una serie» (solo en torrents con varios vídeos): se busca entre series y se asocia el torrent entero.
+  // Sin marcar, el torrent es una colección y cada archivo se asocia a su película. null = sin tocar: se deduce.
+  const [seriesFlag, setSeriesFlag] = useState<boolean | null>(null)
   const [pickQuery, setPickQuery] = useState('')
   const pick = useCatalogSearch(pickQuery)
   const info = useTorrentInfo(editing?.id ?? '')
   const videos = info.data?.files.filter((f) => isVideo(f.path)) ?? []
   const multi = videos.length > 1
+  const editHash = editing?.hash.toLowerCase() ?? ''
+  // De entrada se marca si ya está asociado a una serie o si sus archivos tienen pinta de capítulos
+  const looksSeries = libraryMap[editHash]
+    ? libraryMap[editHash].type === 'series'
+    : videos.filter((f) => parseEpisode(f.path)).length >= 2
+  const asSeries = multi && fileTarget == null && (seriesFlag ?? looksSeries)
+  // En un torrent con varios vídeos solo se ofrecen series (torrent entero) o películas (archivo a archivo)
+  const pickResults = (pick.data ?? []).filter((m) => !multi || m.type === (asSeries ? 'series' : 'movie'))
 
   // Clave de asociación del destino actual: torrent entero (hash) o un archivo (hash|fileId)
   const targetKey = editing
@@ -238,7 +248,7 @@ export default function BibliotecaPage() {
   function openEditor(t: RdTorrent, fileId?: number, initial?: string) {
     setEditing(t)
     setFileTarget(fileId ?? null)
-    setWhole(false)
+    setSeriesFlag(null)
     setPickQuery(initial ?? guessTitle(t.filename))
   }
   function onEdit(e: Entry) {
@@ -362,27 +372,29 @@ export default function BibliotecaPage() {
 
       <Sheet open={!!editing} onClose={() => setEditing(null)} title="Asociar título">
         <p className="mb-2 break-words text-xs text-zinc-500">{editing?.filename}</p>
-        {editing && multi && fileTarget == null && !whole ? (
+        {editing && multi && fileTarget == null ? (
+          <label className="mb-2 flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={asSeries}
+              onChange={(e) => {
+                setSeriesFlag(e.target.checked)
+                setPickQuery(guessTitle(editing.filename))
+              }}
+              className="size-5 accent-emerald-500"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">Es una serie</span>
+              <span className="text-xs text-zinc-500">
+                {asSeries
+                  ? 'Se asocia el torrent entero; los capítulos se reconocen por el nombre de cada archivo'
+                  : 'Colección: cada archivo se asocia a su película'}
+              </span>
+            </span>
+          </label>
+        ) : null}
+        {editing && multi && fileTarget == null && !asSeries ? (
           <ul className="divide-y divide-white/5">
-            <li>
-              <button
-                onClick={() => {
-                  setWhole(true)
-                  setPickQuery(guessTitle(editing.filename))
-                }}
-                className="flex w-full items-center gap-3 py-2.5 text-left active:bg-zinc-800"
-              >
-                <Tv className="size-5 shrink-0 text-emerald-400" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-medium">Todo el torrent</span>
-                  <span className="text-xs text-zinc-500">
-                    {libraryMap[editing.hash.toLowerCase()]?.label
-                      ? `→ ${libraryMap[editing.hash.toLowerCase()].label}`
-                      : 'Una serie: los capítulos se reconocen por el nombre de cada archivo'}
-                  </span>
-                </span>
-              </button>
-            </li>
             {videos.map((f) => {
               const label = libraryMap[`${editing.hash.toLowerCase()}|${f.id}`]?.label
               return (
@@ -403,14 +415,8 @@ export default function BibliotecaPage() {
           </ul>
         ) : (
           <>
-            {multi ? (
-              <button
-                onClick={() => {
-                  setFileTarget(null)
-                  setWhole(false)
-                }}
-                className="mb-2 text-sm text-emerald-400"
-              >
+            {multi && fileTarget != null ? (
+              <button onClick={() => setFileTarget(null)} className="mb-2 text-sm text-emerald-400">
                 ← Archivos del torrent
               </button>
             ) : null}
@@ -422,13 +428,13 @@ export default function BibliotecaPage() {
             <input
               value={pickQuery}
               onChange={(e) => setPickQuery(e.target.value)}
-              placeholder="Título de la película o serie"
+              placeholder={!multi ? 'Título de la película o serie' : asSeries ? 'Título de la serie' : 'Título de la película'}
               autoCorrect="off"
               autoCapitalize="off"
               className="h-11 w-full rounded-xl border border-white/10 bg-zinc-950 px-3 outline-none focus:border-emerald-500/60"
             />
             <ul className="mt-3 max-h-[70vh] divide-y divide-white/5 overflow-y-auto">
-              {(pick.data ?? []).map((m) => (
+              {pickResults.map((m) => (
                 <li key={`${m.type}-${m.id}`}>
                   <button onClick={() => assign(m)} className="flex w-full items-center gap-3 py-2.5 text-left active:bg-zinc-800">
                     {m.poster ? (
@@ -449,7 +455,7 @@ export default function BibliotecaPage() {
                 </li>
               ))}
             </ul>
-            {pickQuery.trim().length >= 2 && pick.isSuccess && (pick.data ?? []).length === 0 ? (
+            {pickQuery.trim().length >= 2 && pick.isSuccess && pickResults.length === 0 ? (
               <p className="mt-3 text-sm text-zinc-500">Sin resultados.</p>
             ) : null}
           </>
