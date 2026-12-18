@@ -9,6 +9,9 @@ struct AssignTitleView: View {
     @ObservedObject private var index = LibraryIndex.shared
     @State private var info: RDTorrentInfo?
     @State private var fileTarget: RDTorrentFile?
+    /// «Es una serie» (solo en torrents con varios vídeos): se busca entre series y se asocia el torrent entero.
+    /// Sin marcar, el torrent es una colección y cada archivo se asocia a su película. nil = sin tocar: se deduce.
+    @State private var seriesFlag: Bool?
     @State private var query: String
     @State private var results: [MetaPreview] = []
     @State private var searching = false
@@ -24,7 +27,17 @@ struct AssignTitleView: View {
     private var hash: String { torrent.hash.lowercased() }
     private var videos: [RDTorrentFile] { (info?.files ?? []).filter { isVideoPath($0.path) } }
     private var multi: Bool { videos.count > 1 }
-    private var showFileList: Bool { multi && fileTarget == nil }
+    private var showFileList: Bool { multi && fileTarget == nil && !asSeries }
+    /// De entrada se marca si ya está asociado a una serie o si sus archivos tienen pinta de capítulos
+    private var looksSeries: Bool {
+        if let m = index.identified[hash] { return m.type == .series }
+        return videos.filter { SeriesLibrary.parse($0.path) != nil }.count >= 2
+    }
+    private var asSeries: Bool { multi && fileTarget == nil && (seriesFlag ?? looksSeries) }
+    /// En un torrent con varios vídeos solo se ofrecen series (torrent entero) o películas (archivo a archivo)
+    private var shown: [MetaPreview] {
+        multi ? results.filter { $0.type == (asSeries ? .series : .movie) } : results
+    }
     private var canSearch: Bool { query.trimmingCharacters(in: .whitespaces).count >= 2 && !searching }
 
     /// Título asociado ahora mismo al torrent o al archivo elegido
@@ -50,10 +63,29 @@ struct AssignTitleView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 4)
 
+                    if multi && fileTarget == nil {
+                        Toggle(isOn: Binding(get: { asSeries }, set: { on in
+                            seriesFlag = on
+                            results = []
+                            searched = false
+                        })) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Es una serie").font(.subheadline.weight(.medium))
+                                Text(asSeries
+                                    ? "Se asocia el torrent entero; los capítulos se reconocen por el nombre de cada archivo"
+                                    : "Colección: cada archivo se asocia a su película")
+                                    .font(.caption)
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                        .tint(Theme.accent)
+                        .padding(10)
+                        .background(Theme.card, in: RoundedRectangle(cornerRadius: 12))
+                    }
                     if showFileList {
                         fileList
                     } else {
-                        if multi {
+                        if multi && fileTarget != nil {
                             Button {
                                 fileTarget = nil
                                 query = TorrentIdentifier.guessTitle(torrent.filename)
@@ -72,14 +104,14 @@ struct AssignTitleView: View {
                         if let errorText {
                             ErrorNotice(message: errorText, need: "Buscar títulos necesita conexión a internet.").padding(.horizontal, 4)
                         }
-                        if searched && !searching && results.isEmpty && errorText == nil {
+                        if searched && !searching && shown.isEmpty && errorText == nil {
                             Text("Sin resultados.")
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textSecondary)
                                 .frame(maxWidth: .infinity)
                                 .padding(.top, 24)
                         }
-                        if !results.isEmpty && !searching { resultList }
+                        if !shown.isEmpty && !searching { resultList }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -126,7 +158,7 @@ struct AssignTitleView: View {
     private var searchBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                TextField("Título de la película o serie", text: $query)
+                TextField(!multi ? "Título de la película o serie" : asSeries ? "Título de la serie" : "Título de la película", text: $query)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .submitLabel(.search)
@@ -164,7 +196,7 @@ struct AssignTitleView: View {
 
     private var resultList: some View {
         VStack(spacing: 0) {
-            ForEach(Array(results.enumerated()), id: \.element.id) { i, m in
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, m in
                 if i > 0 { Divider().padding(.leading, 62) }
                 Button {
                     assign(m)

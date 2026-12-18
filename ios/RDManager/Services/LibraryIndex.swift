@@ -19,10 +19,10 @@ final class LibraryIndex: ObservableObject {
             identified = saved
         }
         attempted = Set(d.stringArray(forKey: "library.attempted") ?? [])
-        // Cambió la lógica de identificación (nombres de archivo): los no identificados se reintentan una vez
-        if d.integer(forKey: "library.identifierVersion") < 2 {
+        // Cambió la lógica de identificación (títulos con un número que parece un año): los no identificados se reintentan una vez
+        if d.integer(forKey: "library.identifierVersion") < 3 {
             attempted = attempted.intersection(identified.keys)
-            d.set(2, forKey: "library.identifierVersion")
+            d.set(3, forKey: "library.identifierVersion")
         }
         manual = Set(d.stringArray(forKey: "library.manual") ?? [])
         if let data = d.data(forKey: "library.files"),

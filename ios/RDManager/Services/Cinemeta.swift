@@ -54,6 +54,9 @@ struct MetaVideo: Decodable, Hashable {
     let title: String?
     let name: String?
     let released: String?
+    /// Miniatura y sinopsis del capítulo (no siempre vienen)
+    var thumbnail: String? = nil
+    var overview: String? = nil
 }
 
 struct MetaDetail: Decodable {

@@ -2,7 +2,10 @@ import Foundation
 
 /// Identifica un torrent por su nombre contra Cinemeta: misma lógica que identifyTorrentName de la web.
 enum TorrentIdentifier {
-    private static let cutPattern = #"\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[\[(]"#
+    /// Corte sin contar el año: el número que parece un año puede ser parte del título ("Blade Runner 2099").
+    private static let cutNoYear = #"\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[\[(]"#
+    private static let yearPattern = #"\b(?:19|20)\d{2}\b"#
+    private static let cutPattern = yearPattern + "|" + cutNoYear
 
     static func normalize(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
@@ -36,14 +39,27 @@ enum TorrentIdentifier {
         let year = clean.range(of: #"\b(?:19|20)\d{2}\b"#, options: .regularExpression).map { String(clean[$0]) }
         let hasEpisodes = files.contains { SeriesLibrary.parse($0) != nil }
 
+        let names = [name] + files.filter({ isVideoPath($0) }).map({ ($0 as NSString).lastPathComponent })
         var titles: [String] = []
-        for candidate in [name] + files.filter({ isVideoPath($0) }).map({ ($0 as NSString).lastPathComponent }) {
+        for candidate in names {
             let t = titleOf(candidate)
             if !t.isEmpty, !titles.contains(t) { titles.append(t) }
             if titles.count == 3 { break }
         }
+        // Después de los títulos normales (con el año como filtro), los que llevan dentro el número que parece un año
+        // ("Blade Runner 2099", "Blade Runner 2049 2017"): título hasta ese número incluido, y como año el siguiente si lo hay
+        var numbered: [(title: String, year: String?)] = []
+        for candidate in names {
+            let head = prefix(cleanName(candidate), before: cutNoYear)
+            guard let first = head.range(of: yearPattern, options: .regularExpression) else { continue }
+            let t = String(head[..<first.upperBound]).trimmingCharacters(in: .whitespaces)
+            let next = head.range(of: yearPattern, options: .regularExpression, range: first.upperBound..<head.endIndex).map { String(head[$0]) }
+            if !titles.contains(t), !numbered.contains(where: { $0.title == t }) { numbered.append((t, next)) }
+            if numbered.count == 2 { break }
+        }
+        let candidates: [(title: String, year: String?)] = titles.map { ($0, year) } + numbered
 
-        for title in titles {
+        for (title, year) in candidates {
             let found = (try? await Cinemeta.shared.search(title)) ?? []
             var hits: [String: MetaPreview] = [:]
             for m in found {
@@ -61,7 +77,9 @@ enum TorrentIdentifier {
     static func sameTitle(_ catalogName: String, _ wanted: String) -> Bool {
         let a = normalize(catalogName), b = normalize(wanted)
         if a == b { return true }
-        return b.count >= 12 && editDistance(a, b) <= 1
+        // La letra distinta no puede ser una cifra: "Blade Runner 2049" no es "Blade Runner 2099"
+        let digits = { (t: String) in t.replacingOccurrences(of: "\\D+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
+        return b.count >= 12 && digits(a) == digits(b) && editDistance(a, b) <= 1
     }
 
     /// Distancia de edición (Levenshtein) entre dos textos.

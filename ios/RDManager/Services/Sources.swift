@@ -53,10 +53,13 @@ enum Sources {
         return order.compactMap { byHash[$0] }
     }
 
+    /// Espera máxima a cada buscador: uno lento no deja la lista cargando sin fin (los demás siguen valiendo).
+    private static let timeout: TimeInterval = 15
+
     /// Un addon concreto. Si falla, devuelve lista vacía: las demás fuentes siguen funcionando.
     private static func stream(base: String, type: MediaType, id: String) async -> [TorrentResult] {
         guard let url = URL(string: "\(base)/stream/\(type.rawValue)/\(id).json"),
-              let (data, response) = try? await URLSession.shared.data(from: url),
+              let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: timeout)),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return parse(data)
     }
@@ -64,7 +67,7 @@ enum Sources {
     private static func mediafusionStreams(type: MediaType, id: String) async -> [TorrentResult] {
         guard let configId = try? await mediafusionId(),
               let url = URL(string: "\(mediafusion)/\(configId)/stream/\(type.rawValue)/\(id).json"),
-              let (data, response) = try? await URLSession.shared.data(from: url),
+              let (data, response) = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: timeout)),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
         return parse(data)
     }
@@ -75,6 +78,7 @@ enum Sources {
         var req = URLRequest(url: URL(string: "\(mediafusion)/encrypt-user-data")!)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 10
         req.httpBody = MediaFusionConfig.json.data(using: .utf8)
         let (data, _) = try await URLSession.shared.data(for: req)
         let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -111,7 +115,8 @@ enum Sources {
             let meta = lines.first { $0.contains("👤") || $0.contains("💾") } ?? ""
             let langLine = lines.first { $0 != meta && $0.unicodeScalars.contains { (0x1F1E6...0x1F1FF).contains($0.value) } } ?? ""
             let titleLines = lines.filter { $0 != meta && $0 != langLine }
-            let (quality, rank) = parseQuality("\(s.name ?? "") \(text)")
+            // Sin la línea de datos (seeds, tamaño, origen): el origen puede llevar "4k" en el nombre
+            let (quality, rank) = parseQuality("\(s.name ?? "") \(titleLines.joined(separator: " ")) \(s.behaviorHints?.filename ?? "")")
             let (size, label) = parseSize(meta.isEmpty ? text : meta)
             out.append(TorrentResult(
                 hash: hash,
@@ -131,7 +136,8 @@ enum Sources {
     }
 
     private static let qualityRules: [(pattern: String, label: String, rank: Int)] = [
-        (#"2160|4k|uhd"#, "4K", 4),
+        // 4k y uhd como palabra suelta: "Wolfmax4k" es el nombre de un grupo, no la calidad
+        (#"2160|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])"#, "4K", 4),
         (#"1080"#, "1080p", 3),
         (#"720"#, "720p", 2),
         (#"480|576|sd\b|dvd"#, "SD", 1),

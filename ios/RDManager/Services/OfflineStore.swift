@@ -26,21 +26,29 @@ struct RunningDownload: Identifiable {
     var paused: Bool = false
 }
 
-/// Descargas para ver sin conexión. Usan una sesión de fondo de iOS: siguen aunque la app se cierre,
-/// y al volver a abrirla se recuperan las que estaban en curso.
+/// Descargas para ver sin conexión. Usan una sesión de fondo de iOS: siguen aunque el sistema cierre la app,
+/// y al volver a abrirla se recuperan las que estaban en curso. Si es el usuario quien cierra la app
+/// (deslizándola), iOS cancela las descargas pero entrega sus datos de reanudación: con ellos continúan
+/// donde se quedaron (las que estaban en pausa siguen en pausa).
 @MainActor
 final class OfflineStore: ObservableObject {
     static let shared = OfflineStore()
     nonisolated static let sessionIdentifier = "com.pedropena.rdmanager.offline"
     private static let pendingKey = "offline.pending"
+    private static let pausedKey = "offline.paused"
+    private static let progressKey = "offline.progress"
 
     @Published private(set) var items: [OfflineItem] = []
     @Published private(set) var running: [RunningDownload] = []
 
     /// Descargas en curso (persistidas: sobreviven al cierre de la app)
     private var pending: [String: OfflineItem] = [:]
-    /// Datos que iOS devuelve al pausar una descarga, para reanudarla donde se quedó
-    private var resumeData: [String: Data] = [:]
+    /// Descargas que el usuario dejó en pausa (persistido: al reabrir la app siguen en pausa)
+    private var pausedIds: Set<String> = []
+    /// Último progreso conocido de cada descarga (persistido, para mostrarlo al reabrir la app)
+    private var savedProgress: [String: Double] = [:]
+    /// Descargas que se están reanudando ahora mismo (para no crear dos tareas de la misma)
+    private var resuming: Set<String> = []
     private let session: URLSession
 
     nonisolated static var directory: URL {
@@ -48,6 +56,13 @@ final class OfflineStore: ObservableObject {
             .appendingPathComponent("offline", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
+    }
+
+    /// Datos de reanudación que entrega iOS al cancelar una descarga (uno por descarga, en disco).
+    private nonisolated static func resumeFile(_ id: String) -> URL {
+        let d = directory.appendingPathComponent("resume", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d.appendingPathComponent("\(id).resume")
     }
 
     nonisolated static func key(hash: String, fileId: Int) -> String { "\(hash.lowercased())|\(fileId)" }
@@ -64,24 +79,76 @@ final class OfflineStore: ObservableObject {
         let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         config.sessionSendsLaunchEvents = true
         session = URLSession(configuration: config, delegate: DownloadDelegate(), delegateQueue: nil)
+        pausedIds = Set(UserDefaults.standard.stringArray(forKey: Self.pausedKey) ?? [])
+        savedProgress = UserDefaults.standard.dictionary(forKey: Self.progressKey) as? [String: Double] ?? [:]
         running = pending.values
             .sorted { $0.createdAt > $1.createdAt }
-            .map { RunningDownload(id: $0.id, key: $0.key, title: $0.title, link: $0.link, progress: 0, error: nil) }
+            .map { RunningDownload(id: $0.id, key: $0.key, title: $0.title, link: $0.link,
+                                   progress: savedProgress[$0.id] ?? 0, error: nil, paused: pausedIds.contains($0.id)) }
         reconnect()
     }
 
-    /// Tras reabrir la app: las descargas que el sistema sigue haciendo se vuelven a enlazar;
-    /// las que ya no existen se marcan como interrumpidas.
+    /// Estado de las tareas que el sistema conserva: id de la descarga → (suspendida, fracción descargada).
+    private func liveTasks() async -> [String: (suspended: Bool, fraction: Double?)] {
+        await withCheckedContinuation { cont in
+            session.getAllTasks { tasks in
+                var out: [String: (suspended: Bool, fraction: Double?)] = [:]
+                for t in tasks where t.state == .running || t.state == .suspended {
+                    guard let id = t.taskDescription?.split(separator: "|").first.map(String.init) else { continue }
+                    let expected = t.countOfBytesExpectedToReceive
+                    out[id] = (t.state == .suspended, expected > 0 ? Double(t.countOfBytesReceived) / Double(expected) : nil)
+                }
+                cont.resume(returning: out)
+            }
+        }
+    }
+
+    /// Tras reabrir la app: las descargas que el sistema sigue haciendo se vuelven a enlazar (con su pausa
+    /// y su progreso); las que iOS canceló al cerrar la app continúan con sus datos de reanudación;
+    /// las que ya no se pueden recuperar se marcan como interrumpidas.
     private func reconnect() {
-        session.getAllTasks { [weak self] tasks in
-            let alive = Set(tasks.compactMap { $0.taskDescription?.split(separator: "|").first.map(String.init) })
-            Task { @MainActor in
-                guard let self else { return }
-                for id in self.pending.keys where !alive.contains(id) {
-                    self.interrupt(id)
+        Task { @MainActor in
+            for (id, state) in await liveTasks() {
+                guard let i = running.firstIndex(where: { $0.id == id }) else { continue }
+                if state.suspended { setPaused(id, true) }
+                if let f = state.fraction, f > 0 { running[i].progress = f }
+            }
+            // El sistema entrega los datos de reanudación de las canceladas poco después de arrancar
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            let alive = await liveTasks()
+            for id in Array(pending.keys) where alive[id] == nil {
+                if !hasResumeData(id) {
+                    interrupt(id)
+                } else if pausedIds.contains(id) {
+                    setPaused(id, true)
+                } else {
+                    await resume(id)
                 }
             }
         }
+    }
+
+    /// iOS canceló la descarga (p. ej. al cerrar el usuario la app) y devolvió con qué reanudarla.
+    func interrupted(_ id: String, resumeData: Data) {
+        guard pending[id] != nil else { return }
+        try? resumeData.write(to: Self.resumeFile(id))
+        if let i = running.firstIndex(where: { $0.id == id }) { running[i].error = nil }
+        if pausedIds.contains(id) {
+            setPaused(id, true)
+        } else {
+            Task { await resume(id) }
+        }
+    }
+
+    private func hasResumeData(_ id: String) -> Bool {
+        FileManager.default.fileExists(atPath: Self.resumeFile(id).path)
+    }
+
+    /// Olvida lo guardado para una descarga que termina, falla o se quita.
+    private func forgetState(_ id: String) {
+        try? FileManager.default.removeItem(at: Self.resumeFile(id))
+        if pausedIds.remove(id) != nil { savePaused() }
+        if savedProgress.removeValue(forKey: id) != nil { saveProgress() }
     }
 
     func saved(_ key: String) -> OfflineItem? { items.first { $0.key == key } }
@@ -115,11 +182,17 @@ final class OfflineStore: ObservableObject {
             running[i].progress = fraction
             running[i].error = nil
         }
+        // Se guarda de vez en cuando, para mostrarlo si la app se cierra y se vuelve a abrir
+        if pending[id] != nil, abs(fraction - (savedProgress[id] ?? 0)) >= 0.02 {
+            savedProgress[id] = fraction
+            saveProgress()
+        }
     }
 
     func completed(_ id: String) {
         guard let item = pending.removeValue(forKey: id) else { return }
         savePending()
+        forgetState(id)
         running.removeAll { $0.id == id }
         items.insert(item, at: 0)
         save()
@@ -129,6 +202,7 @@ final class OfflineStore: ObservableObject {
     func fail(_ id: String, _ message: String) {
         pending[id] = nil
         savePending()
+        forgetState(id)
         if let i = running.firstIndex(where: { $0.id == id }) {
             running[i].error = message
         } else if let p = pending.values.first(where: { $0.id == id }) {
@@ -145,12 +219,17 @@ final class OfflineStore: ObservableObject {
         }
     }
 
-    /// Reanuda una descarga pausada desde donde se quedó. Si la tarea ya no existe, usa los datos guardados
-    /// y, si tampoco hay, empieza de nuevo.
+    /// Reanuda una descarga pausada o cancelada por el sistema desde donde se quedó. Si la tarea ya no
+    /// existe, usa los datos de reanudación guardados y, si tampoco hay, empieza de nuevo.
     func resume(_ id: String) async {
+        guard !resuming.contains(id) else { return }
+        resuming.insert(id)
+        defer { resuming.remove(id) }
         let existing: URLSessionTask? = await withCheckedContinuation { cont in
             session.getAllTasks { tasks in
-                cont.resume(returning: tasks.first { $0.taskDescription?.hasPrefix(id + "|") == true })
+                cont.resume(returning: tasks.first {
+                    $0.taskDescription?.hasPrefix(id + "|") == true && ($0.state == .running || $0.state == .suspended)
+                })
             }
         }
         if let existing {
@@ -159,18 +238,22 @@ final class OfflineStore: ObservableObject {
             return
         }
         guard let item = pending[id] else { return }
-        guard let data = resumeData.removeValue(forKey: id) else {
+        guard let data = try? Data(contentsOf: Self.resumeFile(id)) else {
             await retry(id)
             return
         }
+        try? FileManager.default.removeItem(at: Self.resumeFile(id))
         let task = session.downloadTask(withResumeData: data)
         task.taskDescription = "\(id)|\(item.ext)"
         task.resume()
+        if let i = running.firstIndex(where: { $0.id == id }) { running[i].error = nil }
         setPaused(id, false)
     }
 
     private func setPaused(_ id: String, _ paused: Bool) {
         if let i = running.firstIndex(where: { $0.id == id }) { running[i].paused = paused }
+        let changed = paused ? pausedIds.insert(id).inserted : pausedIds.remove(id) != nil
+        if changed { savePaused() }
     }
 
     /// Marca una descarga como interrumpida sin quitarla (puede seguir viva en el sistema).
@@ -193,8 +276,8 @@ final class OfflineStore: ObservableObject {
     func dismiss(_ id: String) {
         running.removeAll { $0.id == id }
         pending[id] = nil
-        resumeData[id] = nil
         savePending()
+        forgetState(id)
         session.getAllTasks { tasks in
             for t in tasks where t.taskDescription?.hasPrefix(id) == true { t.cancel() }
         }
@@ -221,6 +304,14 @@ final class OfflineStore: ObservableObject {
 
     private func savePending() {
         UserDefaults.standard.set(try? JSONEncoder().encode(pending), forKey: Self.pendingKey)
+    }
+
+    private func savePaused() {
+        UserDefaults.standard.set(Array(pausedIds), forKey: Self.pausedKey)
+    }
+
+    private func saveProgress() {
+        UserDefaults.standard.set(savedProgress, forKey: Self.progressKey)
     }
 }
 
@@ -255,7 +346,16 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate {
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error, (error as NSError).code != NSURLErrorCancelled, let id = Self.parse(task).id else { return }
+        guard let error, let id = Self.parse(task).id else { return }
+        let ns = error as NSError
+        if ns.code == NSURLErrorCancelled {
+            // Cancelada por el sistema (el usuario cerró la app): trae con qué continuarla.
+            // Las que cancela la propia app (quitar una descarga) ya no están pendientes y se ignoran.
+            if let data = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                Task { @MainActor in OfflineStore.shared.interrupted(id, resumeData: data) }
+            }
+            return
+        }
         Task { @MainActor in OfflineStore.shared.fail(id, error.userMessage) }
     }
 
