@@ -37,11 +37,12 @@ export interface MetaDetail extends MetaPreview {
   videos?: MetaVideo[]
 }
 
-async function getJson<T>(url: string): Promise<T> {
+async function getJson<T>(url: string, timeoutMs?: number): Promise<T> {
   let res: Response
   try {
-    res = await fetch(url)
-  } catch {
+    res = await fetch(url, timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : undefined)
+  } catch (e) {
+    if ((e as Error)?.name === 'TimeoutError') throw new Error(`${new URL(url).host} no responde`)
     throw new Error('Error de red')
   }
   if (!res.ok) throw new Error(`Error ${res.status} al consultar ${new URL(url).host}`)
@@ -146,7 +147,8 @@ export interface TorrentResult {
 }
 
 const QUALITY_RANK: [RegExp, string, number][] = [
-  [/2160|4k|uhd/i, '4K', 4],
+  // 4k y uhd como palabra suelta: "Wolfmax4k" es el nombre de un grupo, no la calidad
+  [/2160|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])/i, '4K', 4],
   [/1080/i, '1080p', 3],
   [/720/i, '720p', 2],
   [/480|576|sd\b|dvd/i, 'SD', 1],
@@ -173,13 +175,17 @@ export function normalizeAddonUrl(url: string) {
   return url.trim().replace(/\/manifest\.json$/, '').replace(/\/+$/, '')
 }
 
+/** Espera máxima a cada buscador de torrents. */
+const STREAMS_TIMEOUT = 15_000
+
 export async function getStreams(
   baseUrl: string,
   type: MediaType,
   id: string, // tt123 o tt123:1:2
 ): Promise<TorrentResult[]> {
   const base = normalizeAddonUrl(baseUrl)
-  const r = await getJson<{ streams?: RawStream[] }>(`${base}/stream/${type}/${id}.json`)
+  // Con límite de tiempo: un buscador lento no deja la lista cargando sin fin (los demás siguen valiendo)
+  const r = await getJson<{ streams?: RawStream[] }>(`${base}/stream/${type}/${id}.json`, STREAMS_TIMEOUT)
   const seen = new Set<string>()
   const out: TorrentResult[] = []
   for (const s of r.streams ?? []) {
@@ -191,7 +197,8 @@ export async function getStreams(
     const meta = lines.find((l) => l.includes('👤') || l.includes('💾')) ?? ''
     const langLine = lines.find((l) => /\p{Regional_Indicator}/u.test(l) && l !== meta) ?? ''
     const titleLines = lines.filter((l) => l !== meta && l !== langLine)
-    const { quality, rank } = parseQuality(`${s.name ?? ''} ${text}`)
+    // Sin la línea de datos (seeds, tamaño, origen): el origen puede llevar "4k" en el nombre
+    const { quality, rank } = parseQuality(`${s.name ?? ''} ${titleLines.join(' ')} ${s.behaviorHints?.filename ?? ''}`)
     const { size, label } = parseSize(meta || text)
     out.push({
       hash,
@@ -257,7 +264,9 @@ function sameTitle(catalogName: string, wanted: string): boolean {
   const a = normTitle(catalogName)
   const b = normTitle(wanted)
   if (a === b) return true
-  return b.length >= 12 && editDistance(a, b) <= 1
+  // La letra distinta no puede ser una cifra: "Blade Runner 2049" no es "Blade Runner 2099"
+  const digits = (t: string) => t.replace(/\D+/g, ' ').trim()
+  return b.length >= 12 && digits(a) === digits(b) && editDistance(a, b) <= 1
 }
 
 const VIDEO_EXT = /\.(mkv|mp4|avi|m4v|mov|ts|wmv)$/i
@@ -268,15 +277,29 @@ const EPISODE_PATH = /s\d{1,2}[ ._-]?e\d{1,3}|\b\d{1,2}x\d{2,3}\b|\bcap[ ._-]?\d
  * prueba con los nombres de sus archivos de vídeo; si esos traen episodios, solo acepta series.
  */
 export async function identifyTorrentName(name: string, files: string[] = []): Promise<MetaPreview | null> {
-  const titleOf = (n: string) => {
-    const clean = n.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ')
-    return clean.split(/\b(?:19|20)\d{2}\b|\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[[(]/i)[0].trim()
+  const CUT = String.raw`\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[[(]`
+  const YEAR = String.raw`\b(?:19|20)\d{2}\b`
+  const cleanOf = (n: string) => n.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/[._]+/g, ' ')
+  const titleOf = (n: string) => cleanOf(n).split(new RegExp(`${YEAR}|${CUT}`, 'i'))[0].trim()
+  // El número que parece un año puede ser parte del título ("Blade Runner 2099", "Blade Runner 2049 2017"):
+  // título hasta ese número incluido, y como año el siguiente si lo hay
+  const numberedOf = (n: string) => {
+    const head = cleanOf(n).split(new RegExp(CUT, 'i'))[0]
+    const years = [...head.matchAll(new RegExp(YEAR, 'g'))]
+    if (!years.length) return null
+    return { title: head.slice(0, years[0].index + 4).trim(), year: years[1]?.[0] }
   }
   const year = name.replace(/[._]+/g, ' ').match(/\b((?:19|20)\d{2})\b/)?.[1]
   const hasEpisodes = files.some((f) => EPISODE_PATH.test(f))
   const names = [name, ...files.filter((f) => VIDEO_EXT.test(f)).map((f) => f.split('/').pop() ?? f)]
   const titles = [...new Set(names.map(titleOf).filter(Boolean))].slice(0, 3)
-  for (const title of titles) {
+  // Después de los títulos normales (con el año como filtro), los que llevan el número dentro
+  const numbered: { title: string; year?: string }[] = []
+  for (const c of names.map(numberedOf)) {
+    if (c && !titles.includes(c.title) && !numbered.some((x) => x.title === c.title) && numbered.length < 2) numbered.push(c)
+  }
+  const candidates: { title: string; year?: string }[] = [...titles.map((title) => ({ title, year })), ...numbered]
+  for (const { title, year } of candidates) {
     const found = await searchCatalog(title)
     const hits = new Map<string, MetaPreview>()
     for (const m of found) {

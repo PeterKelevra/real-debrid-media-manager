@@ -94,7 +94,7 @@ How a torrent gets its title (used by Biblioteca, series episodes and offline do
 
 ### Offline downloads
 
-`src/offline/`: `download.worker.ts` downloads in 8 MB Range chunks into OPFS (`createSyncAccessHandle` only works in a worker), `store.ts` tracks in-memory progress, `start.ts` resolves the title. Items are keyed `hash|fileId`. Chunks are never retried on purpose: each attempt counts against the hoster's traffic limit.
+`src/offline/`: `download.worker.ts` downloads with a single open-ended Range request (`bytes=offset-`, so pause/resume continues from the size on disk) into OPFS (`createSyncAccessHandle` only works in a worker), `store.ts` tracks in-memory progress, `start.ts` resolves the title. Items are keyed `hash|fileId`. Requests are never retried on purpose: each attempt counts against the hoster's traffic limit.
 
 ## iOS architecture
 

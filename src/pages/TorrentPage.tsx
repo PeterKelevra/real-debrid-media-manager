@@ -398,7 +398,12 @@ export default function TorrentPage() {
             variant="danger"
             className="flex-1"
             loading={del.isPending}
-            onClick={() => del.mutate([info.id], { onSuccess: () => navigate('/', { replace: true }) })}
+            // Tras eliminar se vuelve a la pantalla de origen (la ficha de la serie, Fuentes…), no siempre a Biblioteca
+            onClick={() =>
+              del.mutate([info.id], {
+                onSuccess: () => navigate((location.state as { from?: string } | null)?.from ?? '/', { replace: true }),
+              })
+            }
           >
             Borrar
           </Button>
@@ -450,7 +455,9 @@ function FileOfflineBar({ hash, fileId }: { hash: string; fileId: number }) {
   return (
     <div className="mt-1.5">
       <ProgressBar value={pct} />
-      <p className="mt-0.5 text-[11px] text-emerald-300">Guardando para ver sin conexión · {pct}%</p>
+      <p className="mt-0.5 text-[11px] text-emerald-300">
+        {prog.paused ? 'Descarga en pausa' : 'Guardando para ver sin conexión'} · {pct}%
+      </p>
     </div>
   )
 }
@@ -480,8 +487,9 @@ function OfflineFileAction({ hash, fileId, u, torrentName }: { hash: string; fil
         </span>
         <span className="flex-1 opacity-40">Guardar para ver sin conexión</span>
         <span className="flex items-center gap-2 text-sm tabular-nums text-emerald-300">
+          {prog.paused ? 'En pausa · ' : ''}
           {pct}%
-          <Loader2 className="size-5 animate-spin" />
+          {prog.paused ? null : <Loader2 className="size-5 animate-spin" />}
         </span>
       </button>
     )

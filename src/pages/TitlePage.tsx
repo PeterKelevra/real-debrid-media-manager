@@ -3,10 +3,10 @@ import { useQueries } from '@tanstack/react-query'
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Star, Users, HardDrive, Plus, Zap, ListVideo, PackageOpen, Cast, Play, Trash2, Search, X, EllipsisVertical } from 'lucide-react'
 import type { MediaType, MetaVideo, TorrentResult } from '../api/catalog'
-import { rd, type RdTorrent } from '../api/realdebrid'
-import { useAddHash, useDeleteTorrents, useLibraryHashes, useMeta, useStreams } from '../hooks/rd'
+import { rd, type RdTorrent, type RdTorrentInfo } from '../api/realdebrid'
+import { useAddHash, useDeleteTorrents, useMeta, useStreams, useTorrents } from '../hooks/rd'
 import { useSettings, type StreamSort } from '../store/settings'
-import { useSeriesLibrary, useSeriesCastEpisodes, useSeriesTorrents, type LibraryEpisode } from '../hooks/seriesLibrary'
+import { useSeriesLibrary, useSeriesCastEpisodes, useSeriesEpisodeFiles, useSeriesTorrents, type LibraryEpisode } from '../hooks/seriesLibrary'
 import { useCastHash, useUncast } from '../hooks/cast'
 import { cancelOfflineDownload, useOfflineProgress } from '../offline/store'
 import { cn, formatBytes, isActiveStatus, STATUS_LABEL } from '../lib/utils'
@@ -41,7 +41,7 @@ export default function TitlePage() {
     navigate(`/play/${lib.hash}/${lib.fileId}?imdb=${encodeURIComponent(`${id}:${season}:${ep}`)}`)
 
   // Episodios enviados a DMM Cast ("temporada:episodio") para marcarlos en la lista
-  const offlineItems = useSettings((st) => st.offline)
+  const episodeFiles = useSeriesEpisodeFiles(id)
   const castedEpisodes = useSeriesCastEpisodes(id)
   const episodes = useMemo(
     () => (meta.data?.videos ?? []).filter((v) => v.season === season).sort((a, b) => a.episode - b.episode),
@@ -140,14 +140,12 @@ export default function TitlePage() {
               ) : (
                 <EpisodeList
                   episodes={episodes}
+                  season={season}
                   onPick={(e) => setSE(season, e, true)}
                   casted={(e) => castedEpisodes.has(`${season}:${e}`)}
-                  downloaded={(e) => {
-                    const lib = libraryEpisodes.get(`${season}:${e}`)
-                    return !!lib && !!offlineItems[`${lib.hash}|${lib.fileId}`]
-                  }}
-                  inLibrary={(e) => libraryEpisodes.get(`${season}:${e}`)}
+                  files={(e) => episodeFiles.get(`${season}:${e}`) ?? []}
                   onPlay={(e, lib) => playEpisode(e, lib)}
+                  onOpen={(lib) => navigate(`/torrent/${lib.torrentId}`, { state: { from: location.pathname + location.search } })}
                 />
               )}
             </>
@@ -188,59 +186,119 @@ function Description({ text }: { text: string }) {
   )
 }
 
+/** Calidad según el nombre del archivo. */
+const qualityOf = (name: string) =>
+  /2160|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])/i.test(name) ? '4K' : /1080/.test(name) ? '1080p' : /720/.test(name) ? '720p' : /480|576|\bsd\b|dvd/i.test(name) ? 'SD' : null
+
+/**
+ * Lista de capítulos: miniatura, título y sinopsis de cada uno y, debajo, una fila por archivo que tienes
+ * de ese capítulo con Reproducir. Tocar el capítulo abre su detalle (los torrents disponibles).
+ */
 function EpisodeList({
   episodes,
+  season,
   onPick,
   casted,
-  downloaded,
-  inLibrary,
+  files,
   onPlay,
+  onOpen,
 }: {
   episodes: MetaVideo[]
+  season: number
+  /** Abrir el detalle del torrent de un archivo. */
+  onOpen: (lib: LibraryEpisode) => void
   onPick: (ep: number) => void
   /** Episodio enviado a DMM Cast (según sus claves tt:temporada:episodio). */
   casted: (ep: number) => boolean
-  /** Episodio descargado para ver sin conexión. */
-  downloaded: (ep: number) => boolean
-  /** Archivo del episodio en tu biblioteca, si lo tienes. */
-  inLibrary: (ep: number) => LibraryEpisode | undefined
+  /** Archivos del episodio en tu biblioteca (uno por torrent que lo contenga). */
+  files: (ep: number) => LibraryEpisode[]
   onPlay: (ep: number, lib: LibraryEpisode) => void
 }) {
+  const offline = useSettings((st) => st.offline)
+  const castHistory = useSettings((st) => st.castHistory)
+  const active = useOfflineProgress((st) => st.active)
+  // El archivo enviado a Cast: el envío de su torrent lleva la clave de este capítulo o el nombre del archivo.
+  // Si el envío no dice qué capítulo es (sin claves de episodio), cuenta el torrent entero.
+  const fileCasted = (ep: number, f: LibraryEpisode) => {
+    const records = castHistory.filter((c) => c.hash.toLowerCase() === f.hash)
+    if (!records.length) return false
+    const isEpisodeKey = (k: string) => k.split(':').length >= 3
+    const suffix = `:${season}:${ep}`
+    if (records.some((c) => c.file === f.name || c.keys.some((k) => isEpisodeKey(k) && k.endsWith(suffix)))) return true
+    return !records.some((c) => c.keys.some(isEpisodeKey))
+  }
   if (!episodes.length) return <EmptyState icon={<ListVideo className="size-10" />} title="Sin episodios" />
   const now = Date.now()
   return (
     <ul className="divide-y divide-white/5">
       {episodes.map((e) => {
         const future = e.released ? new Date(e.released).getTime() > now : false
+        const mine = files(e.episode)
+        const anyFileCasted = mine.some((f) => fileCasted(e.episode, f))
         return (
-          <li key={e.id} className="flex items-center">
+          <li key={e.id} className="space-y-2 px-4 py-3">
             <button
               onClick={() => onPick(e.episode)}
-              className={cn('flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left active:bg-zinc-900', future && 'opacity-50')}
+              className={cn('flex w-full gap-3 text-left active:opacity-70', future && !mine.length && 'opacity-50')}
             >
-              <span className="w-8 shrink-0 text-center text-sm font-semibold text-zinc-500">{e.episode}</span>
+              <div className="relative h-[68px] w-[120px] shrink-0 overflow-hidden rounded-md bg-zinc-800">
+                {e.thumbnail ? (
+                  <img
+                    src={e.thumbnail}
+                    alt=""
+                    loading="lazy"
+                    className="absolute inset-0 size-full object-cover"
+                    onError={(ev) => (ev.currentTarget.style.display = 'none')}
+                  />
+                ) : null}
+              </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px]">{e.name ?? e.title ?? `Episodio ${e.episode}`}</p>
-                <div className="flex items-center gap-2">
+                <p className="line-clamp-2 text-[15px] leading-snug font-semibold">
+                  {e.episode}. {e.name ?? e.title ?? `Episodio ${e.episode}`}
+                </p>
+                <div className="mt-0.5 flex items-center gap-2">
                   {e.released ? (
                     <p className="text-xs text-zinc-500">{new Date(e.released).toLocaleDateString('es')}</p>
                   ) : null}
-                  {casted(e.episode) ? <CastBadge /> : null}
-                  {downloaded(e.episode) ? (
-                    <HardDrive className="size-3.5 text-emerald-400" aria-label="Disponible sin conexión" />
-                  ) : null}
+                  {/* La marca va en el archivo enviado; aquí solo si el envío no es de ninguno de tus archivos */}
+                  {casted(e.episode) && !anyFileCasted ? <CastBadge /> : null}
+                  {mine.length > 1 ? <p className="text-xs text-zinc-500">{mine.length} versiones</p> : null}
                 </div>
+                {e.overview ? <p className="mt-1 line-clamp-3 text-xs text-zinc-400">{e.overview}</p> : null}
               </div>
             </button>
-            {inLibrary(e.episode) ? (
-              <button
-                onClick={() => onPlay(e.episode, inLibrary(e.episode)!)}
-                aria-label="Reproducir"
-                className="mr-4 flex size-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-400 active:bg-emerald-500/25"
-              >
-                <Play className="size-4" />
-              </button>
-            ) : null}
+            {mine.map((f, i) => {
+              const key = `${f.hash}|${f.fileId}`
+              const quality = qualityOf(f.name)
+              const down = active[key]
+              return (
+                // Fondo alterno muy suave para distinguir las versiones de un mismo capítulo
+                <div key={key} className={cn('flex items-center gap-3 rounded-xl px-2.5 py-2', i % 2 === 0 ? 'bg-white/[0.06]' : 'bg-white/[0.025]')}>
+                  {/* Tocar el archivo (fuera del play) abre el detalle de su torrent */}
+                  <div className="min-w-0 flex-1 cursor-pointer active:opacity-70" onClick={() => onOpen(f)}>
+                    <p className="truncate text-[13px] text-zinc-200">{f.name}</p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+                      {quality ? <span className="rounded border border-zinc-500 px-1 py-px font-bold">{quality}</span> : null}
+                      <span>{formatBytes(f.bytes)}</span>
+                      {offline[key] ? <HardDrive className="size-3.5 text-emerald-400" aria-label="Disponible sin conexión" /> : null}
+                      {fileCasted(e.episode, f) ? <CastBadge /> : null}
+                      {down ? (
+                        <span className="font-medium tabular-nums text-emerald-400">
+                          {down.paused ? 'En pausa' : down.error ? 'Parada' : 'Descargando'} {down.size ? Math.round((down.received / down.size) * 100) : 0}%
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => onPlay(e.episode, f)}
+                    aria-label="Reproducir"
+                    className="flex size-[38px] shrink-0 items-center justify-center rounded-full bg-emerald-500 text-zinc-950 active:bg-emerald-400"
+                  >
+                    <Play className="size-4 fill-current" />
+                  </button>
+                </div>
+              )
+            })}
           </li>
         )
       })}
@@ -299,12 +357,13 @@ function Streams({
   title: string
 }) {
   const { data, isPending, error, refetch } = useStreams(type, streamId)
-  const library = useLibraryHashes()
-  // Ficheros seleccionados de los torrents que ya tienes (los que aún no tienes no se pueden saber)
-  const libraryMatches = useMemo(
-    () => (data ?? []).map((r) => library.get(r.hash.toLowerCase())).filter((t): t is RdTorrent => !!t),
-    [data, library],
-  )
+  // Torrents de tu Real-Debrid con el hash de algún resultado. Un mismo pack puede estar añadido varias veces,
+  // cada vez con un capítulo distinto seleccionado: se miran todos.
+  const allTorrents = useTorrents().data
+  const libraryMatches = useMemo(() => {
+    const hashes = new Set((data ?? []).map((r) => r.hash.toLowerCase()))
+    return (allTorrents ?? []).filter((t) => hashes.has(t.hash.toLowerCase()))
+  }, [data, allTorrents])
   const libraryInfos = useQueries({
     queries: libraryMatches.map((t) => ({
       queryKey: ['library', 'torrent-info', t.id],
@@ -312,15 +371,39 @@ function Streams({
       staleTime: 10 * 60_000,
     })),
   })
-  const fileCounts = new Map<string, string>()
-  const librarySizes = new Map<string, string>()
+  const infoById = new Map<string, RdTorrentInfo>()
   libraryMatches.forEach((t, i) => {
     const info = libraryInfos[i]?.data
-    if (!info) return
-    const selected = info.files.filter((f) => f.selected)
-    fileCounts.set(t.hash.toLowerCase(), `${selected.length}/${info.files.length}`)
-    librarySizes.set(t.hash.toLowerCase(), formatBytes(selected.reduce((a, f) => a + f.bytes, 0)))
+    if (info) infoById.set(t.id, info)
   })
+  /**
+   * El torrent de tu biblioteca que corresponde a un resultado. En un pack solo cuenta si tiene seleccionado
+   * el archivo de este capítulo: tener el pack con otro capítulo no es tener este.
+   */
+  const libOf = (r: TorrentResult): RdTorrent | undefined => {
+    const same = libraryMatches.filter((t) => t.hash.toLowerCase() === r.hash.toLowerCase())
+    if (!same.length) return undefined
+    const target = isEpisode ? r.filename?.toLowerCase() : undefined
+    if (!target) return same[0]
+    for (const t of same) {
+      const info = infoById.get(t.id)
+      // Sin el detalle no se sabe qué tiene seleccionado: no se da por tuyo (ver `checking`)
+      if (info && (info.files.length <= 1 || info.files.some((f) => f.selected && f.path.toLowerCase().endsWith(target)))) return t
+    }
+    return undefined
+  }
+  /** Aún se está consultando qué archivos tiene seleccionados alguna copia de este torrent. */
+  const checking = (r: TorrentResult) =>
+    libraryMatches.some((t, i) => t.hash.toLowerCase() === r.hash.toLowerCase() && libraryInfos[i]?.isPending)
+  const fileCounts = new Map<string, string>()
+  const librarySizes = new Map<string, string>()
+  for (const [id, info] of infoById) {
+    const selected = info.files.filter((f) => f.selected)
+    fileCounts.set(id, `${selected.length}/${info.files.length}`)
+    librarySizes.set(id, formatBytes(selected.reduce((a, f) => a + f.bytes, 0)))
+  }
+  /** El torrent está en tu biblioteca, aunque sea con otros archivos seleccionados. */
+  const hasHash = (r: TorrentResult) => libraryMatches.some((t) => t.hash.toLowerCase() === r.hash.toLowerCase())
   const add = useAddHash()
   const cast = useCastHash()
   const navigate = useNavigate()
@@ -341,12 +424,11 @@ function Streams({
   const setQuality = (q: string | null) => updateSettings({ streamQuality: q })
   const setSort = (v: SortKey) => updateSettings({ streamSort: v })
   const [picked, setPicked] = useState<TorrentResult | null>(null)
-  // Eliminar cancela las descargas sin conexión en curso de ese torrent (clave "hash|archivo") y borra directamente
+  // Eliminar cancela las descargas sin conexión sin terminar de ese torrent (clave "hash|archivo") y borra directamente
   const offlineActive = useOfflineProgress((st) => st.active)
   const deleteNow = async (t: RdTorrent) => {
-    const keys = Object.keys(offlineActive).filter(
-      (k) => !offlineActive[k].error && k.toLowerCase().startsWith(`${t.hash.toLowerCase()}|`),
-    )
+    // También las paradas o con error: sin el torrent ya no se podrían reanudar
+    const keys = Object.keys(offlineActive).filter((k) => k.toLowerCase().startsWith(`${t.hash.toLowerCase()}|`))
     await Promise.all(keys.map((k) => cancelOfflineDownload(k).catch(() => undefined)))
     del.mutate([t.id])
   }
@@ -392,7 +474,7 @@ function Streams({
     )
     .map((st) => {
       const text = st.torrent.filename
-      const quality = /2160|4k|uhd/i.test(text) ? '4K' : /1080/.test(text) ? '1080p' : /720/.test(text) ? '720p' : /480|576|sd\b|dvd/i.test(text) ? 'SD' : '?'
+      const quality = /2160|(?<![a-z0-9])(?:4k|uhd)(?![a-z0-9])/i.test(text) ? '4K' : /1080/.test(text) ? '1080p' : /720/.test(text) ? '720p' : /480|576|sd\b|dvd/i.test(text) ? 'SD' : '?'
       const rankOf: Record<string, number> = { '4K': 4, '1080p': 3, '720p': 2, SD: 1 }
       const qualityRank = rankOf[quality] ?? 0
       const bytes = st.info ? st.info.files.filter((f) => f.selected).reduce((a, f) => a + f.bytes, 0) : st.torrent.bytes
@@ -413,12 +495,13 @@ function Streams({
   const shown = useMemo(() => {
     if (sourceFilter === 'rd') return (data ?? []).filter((r) => r.cachedHint)
     if (sourceFilter === 'lib') {
-      const inSources = (data ?? []).filter((r) => library.get(r.hash))
+      const inSources = (data ?? []).filter((r) => libOf(r))
       const hashes = new Set(inSources.map((r) => r.hash.toLowerCase()))
       return [...inSources, ...seriesRows.filter((r) => !hashes.has(r.hash))]
     }
     return data ?? []
-  }, [data, sourceFilter, library, seriesRows])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, sourceFilter, libraryMatches, libraryInfos, seriesRows])
   const list = useMemo(() => {
     const out = shown.filter((r) => {
       if (quality && r.quality !== quality) return false
@@ -518,12 +601,12 @@ function Streams({
           icon={<PackageOpen className="size-10" />}
           title={data?.length ? 'Ningún torrent coincide con los filtros' : 'No se encontraron torrents'}
         >
-          {data?.length ? 'Prueba con otro texto o con otra calidad.' : null}
+          {data?.length ? 'Prueba con otro texto o con otra calidad.' : 'Los buscadores no han devuelto ningún torrent para este título.'}
         </EmptyState>
       ) : (
         <ul className="space-y-2 px-4 pb-6">
           {list.map((r) => {
-            const inLib = library.get(r.hash)
+            const inLib = libOf(r)
             const loading = pendingHash === r.hash
             const pack = packName(r, isEpisode)
             return (
@@ -545,13 +628,14 @@ function Streams({
                       Episodio: {breakable(r.filename ?? '')} · {r.sizeLabel}
                     </p>
                   ) : null}
-                  {fileCounts.get(r.hash.toLowerCase()) ? (
+                  {inLib && fileCounts.get(inLib.id) ? (
                     <p className="mt-0.5 text-xs text-zinc-400">
-                      {fileCounts.get(r.hash.toLowerCase())} ficheros seleccionados
+                      {fileCounts.get(inLib.id)} ficheros seleccionados
                     </p>
                   ) : null}
                   </div>
-                  {inLib || (isEpisode && r.filename) ? (
+                  {/* El menú solo tiene opciones si lo tienes (eliminar) o si es un pack (solo este episodio) */}
+                  {inLib || pack ? (
                     <button
                       onClick={() => setPicked(r)}
                       aria-label="Más opciones"
@@ -568,7 +652,7 @@ function Streams({
                 </span>
                 {r.sizeLabel && !pack ? (
                 <span className="flex items-center gap-1">
-                <HardDrive className="size-3" /> {librarySizes.get(r.hash.toLowerCase()) ?? r.sizeLabel}
+                <HardDrive className="size-3" /> {(inLib && librarySizes.get(inLib.id)) ?? r.sizeLabel}
                 </span>
                 ) : null}
                 <span className="flex items-center gap-1">
@@ -634,8 +718,9 @@ function Streams({
                       solid
                       icon={loading ? <Spinner className="size-4 text-zinc-950" /> : <Plus className="size-4" />}
                       label="Añadir"
-                      disabled={add.isPending}
-                      onClick={() => add.mutate({ hash: r.hash, name })}
+                      disabled={add.isPending || checking(r)}
+                      // Un pack que ya tienes con otro capítulo: se añade solo el archivo de este
+                      onClick={() => add.mutate({ hash: r.hash, name, onlyFilename: pack && hasHash(r) ? r.filename : undefined })}
                     />
                   )}
                 </div>
@@ -648,7 +733,8 @@ function Streams({
       <Sheet open={!!picked} onClose={() => setPicked(null)} title={<span className="line-clamp-2 break-words">{picked?.title}</span>}>
         {picked ? (
           <div className="pb-2">
-            {isEpisode && picked.filename && castEnabled ? (
+            {/* "Solo este episodio" solo tiene sentido en un pack: en un torrent de un capítulo es lo mismo que Cast o Añadir */}
+            {packName(picked, isEpisode) && castEnabled ? (
               <SheetAction
                 icon={<Cast className="size-5" />}
                 onClick={() => {
@@ -659,7 +745,7 @@ function Streams({
                 Enviar solo este episodio a DMM Cast
               </SheetAction>
             ) : null}
-            {isEpisode && picked.filename ? (
+            {packName(picked, isEpisode) ? (
               <SheetAction
                 icon={<ListVideo className="size-5" />}
                 onClick={() => {
@@ -670,12 +756,12 @@ function Streams({
                 Añadir solo este episodio
               </SheetAction>
             ) : null}
-            {library.get(picked.hash) ? (
+            {libOf(picked) ? (
               <SheetAction
                 icon={<Trash2 className="size-5" />}
                 danger
                 onClick={() => {
-                  const t = library.get(picked.hash)
+                  const t = libOf(picked)
                   setPicked(null)
                   if (t) void deleteNow(t)
                 }}

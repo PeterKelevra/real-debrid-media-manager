@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Loader2, AlertCircle, CheckSquare, Square, Trash2 } from 'lucide-react'
+import { Download, Loader2, AlertCircle, CheckSquare, Square, Trash2, Pause, Play } from 'lucide-react'
 import { SwipeRow } from '../components/SwipeRow'
 import { Button, EmptyState, ProgressBar, Sheet, TopBar } from '../components/ui'
-import { cancelOfflineDownload, freeBytes, removeOffline, useOfflineProgress } from '../offline/store'
+import { cancelOfflineDownload, freeBytes, pauseOfflineDownload, removeOffline, resumeOfflineDownload, useOfflineProgress } from '../offline/store'
 import { useSettings } from '../store/settings'
 import { formatBytes } from '../lib/utils'
 import { toast } from '../store/toast'
@@ -54,7 +54,8 @@ function StorageSummary({ used, busy }: { used: number; busy: boolean }) {
 }
 
 /**
- * Descargas para ver sin conexión: en curso y ya guardadas. Deslizar una fila la borra;
+ * Descargas para ver sin conexión: en curso y ya guardadas. Tocar una en curso la pausa o la reanuda
+ * (también las que fallaron o quedaron a medias al cerrar la app). Deslizar una fila la borra;
  * con el botón de seleccionar de la barra se marcan varias y se borran a la vez (como en Fuentes).
  */
 export default function DescargasPage() {
@@ -76,7 +77,7 @@ export default function DescargasPage() {
   const running = Object.entries(active)
   // Ocupado: lo guardado más lo ya recibido de las descargas en curso
   const usedBytes = done.reduce((a, d) => a + d.size, 0) + running.reduce((a, [, d]) => a + (d.received || 0), 0)
-  const storage = <StorageSummary used={usedBytes} busy={running.some(([, d]) => !d.error)} />
+  const storage = <StorageSummary used={usedBytes} busy={running.some(([, d]) => !d.error && !d.paused)} />
 
   // Selección múltiple: las claves llevan prefijo para distinguir en curso (run:) de guardadas (done:)
   const [selecting, setSelecting] = useState(false)
@@ -165,10 +166,12 @@ export default function DescargasPage() {
         {running.map(([key, d]) => {
           const pct = d.size ? Math.round((d.received / d.size) * 100) : 0
           const Row = selecting ? SelectRow : SwipeRow
+          // Parada (en pausa o con error): un toque la reanuda desde donde se quedó
+          const stopped = !!d.error || !!d.paused
           return (
             <Row
               key={`run:${key}`}
-              onOpen={() => undefined}
+              onOpen={() => (stopped ? resumeOfflineDownload(key) : pauseOfflineDownload(key))}
               onDelete={(back) => remove(key, true, back)}
               onToggle={() => toggle(`run:${key}`)}
               className={rowCls}
@@ -177,17 +180,21 @@ export default function DescargasPage() {
                 <div className="flex min-w-0 flex-1 items-center gap-3">
                   {d.error ? (
                     <AlertCircle className="size-5 shrink-0 text-red-400" />
+                  ) : d.paused ? (
+                    <Pause className="size-5 shrink-0 text-amber-400" />
                   ) : (
                     <Loader2 className="size-5 shrink-0 animate-spin text-emerald-400" />
                   )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm text-zinc-100">{d.title}</p>
                     {d.error ? (
-                      <p className="mt-0.5 text-xs text-red-400">{d.error}</p>
+                      <p className="mt-0.5 text-xs text-red-400">
+                        {d.error} · {pct}% descargado
+                      </p>
                     ) : (
                       <>
-                        <p className="mt-0.5 text-xs text-zinc-500">
-                          Descargando {pct}% · {formatBytes(d.received)} de {formatBytes(d.size)}
+                        <p className={d.paused ? 'mt-0.5 text-xs text-amber-400' : 'mt-0.5 text-xs text-zinc-500'}>
+                          {d.paused ? 'En pausa' : 'Descargando'} {pct}% · {formatBytes(d.received)} de {formatBytes(d.size)}
                         </p>
                         <div className="mt-1.5">
                           <ProgressBar value={pct} />
@@ -195,6 +202,12 @@ export default function DescargasPage() {
                       </>
                     )}
                   </div>
+                  {/* Lo que hace un toque en la fila: pausar o reanudar */}
+                  {selecting ? null : stopped ? (
+                    <Play aria-label="Reanudar" className="size-5 shrink-0 text-zinc-300" />
+                  ) : (
+                    <Pause aria-label="Pausar" className="size-5 shrink-0 text-zinc-300" />
+                  )}
                 </div>
             </Row>
           )

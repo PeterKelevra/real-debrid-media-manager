@@ -139,6 +139,7 @@ export async function getMediafusionId(): Promise<string> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(MEDIAFUSION_CONFIG),
+    signal: AbortSignal.timeout(10_000),
   })
   if (!res.ok) throw new Error(`MediaFusion ${res.status}`)
   const json = (await res.json()) as { encrypted_str?: string }

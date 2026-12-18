@@ -221,6 +221,8 @@ export default function BibliotecaPage() {
   // Asociar título: al torrent entero o a un archivo concreto de una colección
   const [editing, setEditing] = useState<RdTorrent | null>(null)
   const [fileTarget, setFileTarget] = useState<number | null>(null)
+  // En un torrent con varios vídeos: asociar el torrent entero (una serie) en lugar de archivo a archivo
+  const [whole, setWhole] = useState(false)
   const [pickQuery, setPickQuery] = useState('')
   const pick = useCatalogSearch(pickQuery)
   const info = useTorrentInfo(editing?.id ?? '')
@@ -236,6 +238,7 @@ export default function BibliotecaPage() {
   function openEditor(t: RdTorrent, fileId?: number, initial?: string) {
     setEditing(t)
     setFileTarget(fileId ?? null)
+    setWhole(false)
     setPickQuery(initial ?? guessTitle(t.filename))
   }
   function onEdit(e: Entry) {
@@ -359,8 +362,27 @@ export default function BibliotecaPage() {
 
       <Sheet open={!!editing} onClose={() => setEditing(null)} title="Asociar título">
         <p className="mb-2 break-words text-xs text-zinc-500">{editing?.filename}</p>
-        {editing && multi && fileTarget == null ? (
+        {editing && multi && fileTarget == null && !whole ? (
           <ul className="divide-y divide-white/5">
+            <li>
+              <button
+                onClick={() => {
+                  setWhole(true)
+                  setPickQuery(guessTitle(editing.filename))
+                }}
+                className="flex w-full items-center gap-3 py-2.5 text-left active:bg-zinc-800"
+              >
+                <Tv className="size-5 shrink-0 text-emerald-400" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">Todo el torrent</span>
+                  <span className="text-xs text-zinc-500">
+                    {libraryMap[editing.hash.toLowerCase()]?.label
+                      ? `→ ${libraryMap[editing.hash.toLowerCase()].label}`
+                      : 'Una serie: los capítulos se reconocen por el nombre de cada archivo'}
+                  </span>
+                </span>
+              </button>
+            </li>
             {videos.map((f) => {
               const label = libraryMap[`${editing.hash.toLowerCase()}|${f.id}`]?.label
               return (
@@ -382,7 +404,13 @@ export default function BibliotecaPage() {
         ) : (
           <>
             {multi ? (
-              <button onClick={() => setFileTarget(null)} className="mb-2 text-sm text-emerald-400">
+              <button
+                onClick={() => {
+                  setFileTarget(null)
+                  setWhole(false)
+                }}
+                className="mb-2 text-sm text-emerald-400"
+              >
                 ← Archivos del torrent
               </button>
             ) : null}

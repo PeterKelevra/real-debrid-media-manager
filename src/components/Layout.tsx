@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { NavLink, Outlet } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigationType } from 'react-router'
 import { Library, FolderOpen, UserRound, Compass, Download } from 'lucide-react'
 import { cn } from '../lib/utils'
 import { autoSyncCasts } from '../hooks/cast'
@@ -14,6 +14,16 @@ const TABS = [
 
 export default function Layout() {
   useEffect(() => autoSyncCasts(), [])
+  // Al pasar a otra pantalla se empieza arriba: si no, se hereda el scroll de la pantalla anterior.
+  // Cuenta como pantalla la ruta y el capítulo (?e=); no los filtros ni la temporada, que cambian sin salir.
+  // Al volver atrás no se toca: el navegador recupera la posición que tenía esa pantalla.
+  const location = useLocation()
+  const navType = useNavigationType()
+  const screen = `${location.pathname}?${new URLSearchParams(location.search).get('e') ?? ''}`
+  useEffect(() => {
+    if (navType !== 'POP') window.scrollTo(0, 0)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen])
   return (
     <div className="mx-auto flex min-h-app max-w-3xl flex-col">
       <div className="flex-1 pb-[calc(4.5rem+env(safe-area-inset-bottom))]">

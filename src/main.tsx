@@ -5,6 +5,7 @@ import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client
 import { idbQueryPersister } from './store/queryPersister'
 import { RdError } from './api/realdebrid'
 import { useSettings } from './store/settings'
+import { restorePendingDownloads } from './offline/store'
 import { toast } from './store/toast'
 import App from './App'
 import { watchViewportGap } from './lib/viewportGap'
@@ -33,7 +34,9 @@ const queryClient = new QueryClient({
 watchViewportGap()
 
 // Los ajustes se leen de IndexedDB: se espera a tenerlos antes de pintar (si no, el token parecería vacío)
-void useSettings.persist.rehydrate().then(() =>
+void useSettings.persist.rehydrate().then(() => {
+// Las descargas sin terminar de la sesión anterior vuelven a la lista, en pausa
+void restorePendingDownloads()
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <PersistQueryClientProvider
@@ -52,4 +55,5 @@ createRoot(document.getElementById('root')!).render(
       <App />
     </PersistQueryClientProvider>
   </StrictMode>,
-))
+)
+})

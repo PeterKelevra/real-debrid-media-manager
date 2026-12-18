@@ -119,6 +119,9 @@ function TrackOption({ active, onPick, children }: { active: boolean; onPick: ()
   )
 }
 
+/** Tamaño de cada petición de vídeo al servidor (256 MB). */
+const STREAM_CHUNK = 256 * 1024 * 1024
+
 export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, resumeKey, watch, onSubChange }: Props) {
   // Siempre los datos más recientes, sin reiniciar el reproductor cuando cambian
   const watchRef = useRef(watch)
@@ -207,7 +210,9 @@ export default function LibmediaPlayer({ src, ext, subs, lang, memoKey, onMemo, 
         setError(e.message)
       })
       setStage('Abriendo y analizando el archivo…')
-      p.load(src, ext ? { ext } : undefined)
+      // libmedia pide el vídeo en trozos de 5 MB por defecto (cientos de peticiones por capítulo, todas a través
+      // del proxy). Con trozos grandes son muy pocas, y si la conexión se corta solo se repite desde ese trozo.
+      p.load(src, { ...(ext ? { ext } : {}), ioLoaderOptions: { preload: STREAM_CHUNK } })
         .then(() => {
           if (disposed) return
           total = Number(p.getDuration())

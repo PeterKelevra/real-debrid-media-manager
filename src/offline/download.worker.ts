@@ -1,7 +1,11 @@
 /// <reference lib="webworker" />
 /**
- * Descarga un archivo a OPFS (almacenamiento privado del navegador) en trozos de rango.
+ * Descarga un archivo a OPFS (almacenamiento privado del navegador) con una sola petición de rango.
  * Se escribe con createSyncAccessHandle, que solo funciona dentro de un worker.
+ *
+ * Pausa y reanudación: se escribe en orden y según llegan los datos, así que lo que hay en disco es
+ * siempre correcto. Pausar aborta la petición y al reanudar se pide desde el tamaño del
+ * archivo en disco hasta el final, sin volver a pedir nada de lo ya descargado.
  */
 
 export interface StartMessage {
@@ -12,44 +16,66 @@ export interface StartMessage {
   url: string
   /** Tamaño total en bytes. */
   size: number
+  /** true = continuar desde lo que ya hay en disco; false = empezar de cero. */
+  resume: boolean
 }
+
+export type WorkerIn = StartMessage | { type: 'pause' }
 
 export type WorkerOut =
   | { type: 'progress'; received: number }
   | { type: 'done' }
-  | { type: 'error'; message: string }
+  | { type: 'paused'; received: number }
+  | { type: 'error'; message: string; received: number }
 
-const CHUNK = 8 * 1024 * 1024
-/** Pide un trozo una sola vez. Sin reintentos: cada intento cuenta como tráfico frente al límite del hoster. */
-async function fetchChunk(url: string, from: number, to: number): Promise<Uint8Array> {
-  const res = await fetch(url, { headers: { Range: `bytes=${from}-${to}` } })
-  // 206 = trozo correcto. Un 200 significaría que el servidor ignora el rango (no se puede trocear)
-  if (res.status !== 206) throw new Error(`El servidor respondió ${res.status} en lugar de 206`)
-  const buf = new Uint8Array(await res.arrayBuffer())
-  if (buf.byteLength !== to - from + 1) throw new Error('Trozo incompleto')
-  return buf
-}
+/** Cada cuántos bytes se asegura en disco lo descargado. */
+const FLUSH_EVERY = 32 * 1024 * 1024
 
-async function run({ name, url, size }: StartMessage) {
+const controller = new AbortController()
+let paused = false
+
+async function run({ name, url, size, resume }: StartMessage) {
   const root = await navigator.storage.getDirectory()
   const dir = await root.getDirectoryHandle('offline', { create: true })
   const fh = await dir.getFileHandle(name, { create: true })
   const ah = await fh.createSyncAccessHandle()
+  let pos = 0
+  let lastPost = 0
   try {
-    ah.truncate(0)
-    let pos = 0
-    while (pos < size) {
-      const end = Math.min(pos + CHUNK, size) - 1
-      const buf = await fetchChunk(url, pos, end)
-      // write() puede escribir menos bytes de los pedidos: se repite hasta completar el trozo
-      let written = 0
-      while (written < buf.byteLength) {
-        const n = ah.write(buf.subarray(written), { at: pos + written })
-        if (n <= 0) throw new Error('Escritura incompleta en disco')
-        written += n
+    if (resume && ah.getSize() <= size) pos = ah.getSize()
+    else ah.truncate(0)
+    if (pos < size) {
+      // Una sola petición desde donde se quedó hasta el final, como las apps nativas.
+      // Sin reintentos: cada intento cuenta como tráfico frente al límite del hoster
+      const res = await fetch(url, { headers: { Range: `bytes=${pos}-` }, signal: controller.signal })
+      // 206 = rango correcto. Un 200 significaría que el servidor ignora el rango (no se puede reanudar)
+      if (res.status !== 206) throw new Error(`El servidor respondió ${res.status} en lugar de 206`)
+      if (!res.body) throw new Error('Respuesta vacía')
+      const reader = res.body.getReader()
+      let flushed = pos
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (pos + value.byteLength > size) throw new Error('El servidor envió más datos de los pedidos')
+        // write() puede escribir menos bytes de los pedidos: se repite hasta completar
+        let written = 0
+        while (written < value.byteLength) {
+          const n = ah.write(value.subarray(written), { at: pos + written })
+          if (n <= 0) throw new Error('Escritura incompleta en disco')
+          written += n
+        }
+        pos += value.byteLength
+        // Se asegura en disco cada cierto tramo, por si la app se cierra a mitad
+        if (pos - flushed >= FLUSH_EVERY) {
+          ah.flush()
+          flushed = pos
+        }
+        if (Date.now() - lastPost > 250) {
+          lastPost = Date.now()
+          post({ type: 'progress', received: pos })
+        }
       }
-      pos += buf.byteLength
-      post({ type: 'progress', received: pos })
+      if (pos !== size) throw new Error('La descarga se cortó antes de terminar')
     }
     ah.flush()
     // Comprobación final: el archivo en disco debe tener exactamente el tamaño esperado
@@ -58,11 +84,18 @@ async function run({ name, url, size }: StartMessage) {
     post({ type: 'done' })
   } catch (e) {
     try {
+      ah.flush()
       ah.close()
     } catch {
       /* ya cerrado */
     }
-    post({ type: 'error', message: e instanceof Error ? e.message : String(e) })
+    if (paused) {
+      post({ type: 'paused', received: pos })
+    } else {
+      const message = e instanceof Error ? e.message : String(e)
+      const lost = message === 'Failed to fetch' || message === 'Load failed'
+      post({ type: 'error', message: lost ? 'Se ha perdido la conexión' : message, received: pos })
+    }
   }
 }
 
@@ -70,6 +103,14 @@ function post(m: WorkerOut) {
   self.postMessage(m)
 }
 
-self.onmessage = (e: MessageEvent<StartMessage>) => {
-  if (e.data.type === 'start') void run(e.data)
+self.onmessage = (e: MessageEvent<WorkerIn>) => {
+  if (e.data.type === 'start') {
+    // Fallos al abrir el archivo (OPFS no disponible, modo privado…) también se notifican
+    run(e.data).catch((err: unknown) =>
+      post({ type: 'error', message: err instanceof Error ? err.message : String(err), received: 0 }),
+    )
+  } else if (e.data.type === 'pause') {
+    paused = true
+    controller.abort()
+  }
 }

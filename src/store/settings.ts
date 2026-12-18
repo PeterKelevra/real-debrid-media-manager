@@ -24,6 +24,14 @@ export interface OfflineItem {
   createdAt: number
 }
 
+/** Descarga sin conexión empezada y no terminada: lo necesario para reanudarla (también tras cerrar la app). */
+export type PendingOffline = Omit<OfflineItem, 'createdAt'> & {
+  /** Enlace del que se descarga (el proxy /stream). */
+  url: string
+  /** Parada (en pausa o con error): al abrir la app no se reanuda sola. */
+  paused?: boolean
+}
+
 /** Archivo a medio ver, para retomarlo desde "Seguir viendo". */
 export interface WatchItem {
   /** Ruta de reproducción (/play/…) con la que se abrió. */
@@ -89,6 +97,8 @@ interface SettingsState {
   watching: Record<string, WatchItem>
   /** Títulos descargados para verlos sin conexión (clave → datos). */
   offline: Record<string, OfflineItem>
+  /** Descargas sin terminar (en curso, en pausa o con error), para poder reanudarlas. */
+  offlinePending: Record<string, PendingOffline>
   /** Orden de la biblioteca de carátulas. */
   libraryMetaSort: LibraryMetaSort
   /** Tipo compartido por Biblioteca y Explorar (películas o series). */
@@ -152,6 +162,7 @@ export const useSettings = create<SettingsState>()(
       playProgress: {},
       watching: {},
       offline: {},
+      offlinePending: {},
       libraryMetaSort: 'name',
       mediaType: 'movie',
       libraryMetaQuery: '',

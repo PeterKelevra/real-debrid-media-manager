@@ -112,12 +112,15 @@ function PlayRemote() {
       const id = params.get('id')
       if (id) return id
       const lib = qc.getQueryData<RdTorrent[]>(qk.torrents) ?? (await rd.torrents())
-      const existing = lib.find((t) => t.hash.toLowerCase() === hash && t.status !== 'magnet_error')
-      if (existing) {
+      // Un mismo pack puede estar añadido varias veces, cada vez con un capítulo: vale el que tenga el archivo pedido
+      const wanted = filename?.toLowerCase()
+      for (const existing of lib.filter((t) => t.hash.toLowerCase() === hash && t.status !== 'magnet_error')) {
         // La lista puede tener un torrent recién borrado: solo se reutiliza si RD todavía lo reconoce
         try {
-          await rd.torrentInfo(existing.id)
-          return existing.id
+          const info = await rd.torrentInfo(existing.id)
+          const has =
+            !wanted || info.files.length <= 1 || info.files.some((f) => f.selected && f.path.toLowerCase().endsWith(wanted))
+          if (has) return existing.id
         } catch {
           /* desaparecido: se vuelve a añadir */
         }

@@ -22,8 +22,9 @@ export function useLibraryMeta(torrents: RdTorrent[]): LibraryItem[] {
       const cast = castHistory.find((c) => c.hash === hash)
       const mapped = libraryMap[hash]
       return {
-        // v2: las identificaciones por nombre guardadas antes no traían la valoración
-        queryKey: ['catalog', 'libmeta', 'v2', hash, cast?.imdbId ?? '', mapped?.id ?? ''],
+        // v3: los "sin identificar" guardados se descartan para que se reintenten con las reglas nuevas
+        // (títulos con un número tipo año, como "Blade Runner 2099") sin esperar a que caduquen
+        queryKey: ['catalog', 'libmeta', 'v3', hash, cast?.imdbId ?? '', mapped?.id ?? ''],
         queryFn: async (): Promise<MetaPreview | null> => {
           if (mapped) {
             try {
@@ -51,8 +52,11 @@ export function useLibraryMeta(torrents: RdTorrent[]): LibraryItem[] {
           const files = await rd.torrentInfo(t.id).then((i) => i.files.map((f) => f.path)).catch(() => [])
           return identifyTorrentName(t.filename, files)
         },
-        // Las identificaciones se guardan 7 días; los "sin identificar" se reintentan en cada carga
-        staleTime: (q: { state: { data: unknown } }) => (q.state.data ? 7 * 24 * 60 * 60_000 : 0),
+        // Las identificaciones se guardan 7 días. Los "sin identificar" se reintentan cada 6 horas, no en cada
+        // pantalla: este hook se usa también en la ficha de cada serie, y reintentar ahí lanzaba búsquedas en
+        // Cinemeta (y consultas a Real-Debrid) por torrents que no tienen nada que ver con esa serie.
+        // Asociar un título a mano cambia la clave de la consulta, así que eso sigue aplicándose al momento.
+        staleTime: (q: { state: { data: unknown } }) => (q.state.data ? 7 * 24 * 60 * 60_000 : 6 * 60 * 60_000),
         retry: false,
       }
     }),

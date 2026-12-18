@@ -97,6 +97,8 @@ export const useStreams = (type: MediaType, id: string | null) => {
     },
     enabled: !!id,
     staleTime: 15 * 60_000,
+    // Sin reintentos automáticos: con los buscadores caídos se triplicaría la espera (hay botón Reintentar)
+    retry: false,
   })
 }
 
