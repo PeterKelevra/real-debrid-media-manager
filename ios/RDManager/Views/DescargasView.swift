@@ -269,17 +269,13 @@ struct DescargasView: View {
         case .saved(let item):
             NavigationLink(value: item) {
                 let m = meta(item.key)
-                HStack(alignment: .top, spacing: 12) {
+                // Carátula pequeña y el año en la misma línea que la fecha y el tamaño: cada descarga ocupa menos alto
+                HStack(alignment: .center, spacing: 12) {
                     PosterImage(url: m?.poster, cornerRadius: 6)
-                        .frame(width: 56)
-                    VStack(alignment: .leading, spacing: 4) {
+                        .frame(width: 40)
+                    VStack(alignment: .leading, spacing: 3) {
                         Text((m?.name ?? item.title).wrapFriendly).lineLimit(2)
-                        if let year = m?.releaseInfo {
-                            Text(year)
-                                .font(.caption)
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        Text("\(item.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))")
+                        Text("\(m?.releaseInfo.map { "\($0) · " } ?? "")\(item.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))")
                             .font(.caption)
                             .foregroundStyle(Theme.textSecondary)
                     }

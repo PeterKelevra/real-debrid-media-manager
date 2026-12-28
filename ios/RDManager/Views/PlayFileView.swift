@@ -18,6 +18,7 @@ struct PlayFileView: View {
     @StateObject private var player = PlayerController()
     @State private var url: URL?
     @State private var errorText: String?
+    @ObservedObject private var network = Network.shared
     @State private var showControls = true
     @State private var sheet: PlayerSheet?
     /// Posición mientras el dedo arrastra la barra (nil = no se arrastra)
@@ -81,6 +82,12 @@ struct PlayFileView: View {
         // Al abrirse dentro de una pestaña (seguir viendo, descargas, historial) también tapa la barra inferior
         .toolbar(.hidden, for: .navigationBar, .tabBar)
         .task { await load() }
+        .onChange(of: network.online) { _, online in
+            if online, url == nil, errorText != nil {
+                errorText = nil
+                Task { await load() }
+            }
+        }
         .onAppear {
             Orientation.allowAll()
             UIApplication.shared.isIdleTimerDisabled = true

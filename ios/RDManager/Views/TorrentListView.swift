@@ -97,7 +97,7 @@ struct TorrentListView: View {
         .refreshable { await load() }
         .task { await load() }
         .onChange(of: network.online) { _, online in
-            if online, torrents.isEmpty { Task { await load() } }
+            if online, torrents.isEmpty || errorText != nil { Task { await load() } }
         }
         .themed()
     }

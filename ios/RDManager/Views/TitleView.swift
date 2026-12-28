@@ -56,6 +56,7 @@ struct TitleView: View {
 
     @State private var detail: MetaDetail?
     @State private var errorText: String?
+    @ObservedObject private var network = Network.shared
     @State private var season: Int?
     @State private var episode: Int?
     /// Pantalla de un episodio abierta desde la lista (volver regresa a la lista)
@@ -226,6 +227,16 @@ struct TitleView: View {
         }
         .themed()
         .task { await load() }
+        // Al volver la conexión se carga lo que se quedó a medias
+        .onChange(of: network.online) { _, online in
+            guard online else { return }
+            Task {
+                if detail == nil || errorText != nil { await load() }
+                await loadLibrary()
+                await loadSeriesLibrary()
+                if sources.isEmpty { await loadSources() }
+            }
+        }
         .task {
             // Las marcas de Cast salen de lo que DMM tiene: al abrir una serie se sincroniza si DMM Cast está activo
             if isSeries && castEnabled && !isEpisodeScreen { await cast.sync() }
@@ -986,6 +997,7 @@ struct TitleView: View {
     private func load() async {
         do {
             detail = try await Cinemeta.shared.meta(type: meta.type, id: meta.id)
+            errorText = nil
             if isSeries, season == nil, !isEpisodeScreen {
                 let remembered = UserDefaults.standard.integer(forKey: seasonKey)
                 season = seasons.contains(remembered) ? remembered : seasons.first

@@ -38,6 +38,8 @@ struct ExplorarView: View {
     @State private var loading = false
     @State private var exhausted = false
     @State private var errorText: String?
+    /// Listado ya cargado: al volver de una ficha no se recarga (se perdería la posición)
+    @State private var loadedKey: String?
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
     @ObservedObject private var cast = CastStore.shared
@@ -64,7 +66,9 @@ struct ExplorarView: View {
             .safeAreaInset(edge: .top, spacing: 0) { header }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: MetaPreview.self) { TitleView(meta: $0) }
-            .task(id: loadKey) { await reload() }
+            .task(id: loadKey) {
+                if loadedKey != loadKey || items.isEmpty { await reload() }
+            }
             .task(id: input) {
                 // Como la web: la búsqueda se aplica tras una pausa al escribir
                 try? await Task.sleep(nanoseconds: 350_000_000)
@@ -73,7 +77,11 @@ struct ExplorarView: View {
             .task(id: text) { await runSearch() }
             .onChange(of: network.online) { _, online in
                 // Al volver la conexión se recarga lo que se quedó sin cargar
-                if online, items.isEmpty { Task { await reload() } }
+                if online, items.isEmpty {
+                    Task { await reload() }
+                } else if online, errorText != nil {
+                    Task { await loadMore() }
+                }
                 if online, filtering, searchResults.isEmpty { Task { await runSearch() } }
             }
             .themed()
@@ -252,6 +260,7 @@ struct ExplorarView: View {
     }
 
     private func reload() async {
+        loadedKey = loadKey
         items = []
         exhausted = false
         errorText = nil
@@ -262,6 +271,7 @@ struct ExplorarView: View {
         guard !loading, !exhausted else { return }
         let (t, c, g) = (type, catalog, effectiveGenre)
         loading = true
+        errorText = nil
         defer { loading = false }
         do {
             let next = try await Cinemeta.shared.catalog(type: t, catalog: c, genre: g, skip: items.count)

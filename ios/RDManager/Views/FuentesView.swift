@@ -121,7 +121,7 @@ struct RDDownloadsView: View {
         .refreshable { await load() }
         .task { await load() }
         .onChange(of: network.online) { _, online in
-            if online, items.isEmpty { Task { await load() } }
+            if online, items.isEmpty || errorText != nil { Task { await load() } }
         }
         .themed()
     }
