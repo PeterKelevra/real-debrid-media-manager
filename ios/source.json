@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.8",
+          "buildVersion": "147",
+          "date": "2026-12-28",
+          "localizedDescription": "Al volver de una ficha, Explorar se queda donde estabas; la app detecta mejor cuándo vuelve la conexión y recarga sola; la lista de descargas ocupa menos.",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.8/RDManager-1.8.ipa",
+          "size": 20295733,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.7",
           "buildVersion": "144",
           "date": "2026-12-18",
