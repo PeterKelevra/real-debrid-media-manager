@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router'
 import { Compass, FilterX, Search, X } from 'lucide-react'
 import {
   CATALOGS,
@@ -15,6 +15,9 @@ import { PosterGrid } from '../components/Posters'
 import { CenterSpinner, EmptyState, ErrorBox, MediaTypeToggle, Select, Spinner, TopBar } from '../components/ui'
 
 const isCatalog = (c?: string): c is CatalogId => !!c && c in CATALOGS
+
+/** Dónde estaba la lista al entrar en una ficha, para dejarla igual al volver. */
+let leftAt: { url: string; y: number } | null = null
 
 /** Explorar: /explore/:type/:catalog?genre=… — catálogo con filtros y scroll infinito. */
 export default function ExplorePage() {
@@ -47,10 +50,28 @@ export default function ExplorePage() {
     update({ exploreTo: `/explore/${type}/${catalog}${qs ? `?${qs}` : ''}` })
   }, [type, catalog, genre, text, update])
 
-  // Al cambiar tipo, listado, género o búsqueda, la lista vuelve arriba
+  // Al volver de una ficha (botón "Volver" o atrás del navegador) se recupera la posición
+  const location = useLocation()
+  const navType = useNavigationType()
+  const url = location.pathname + location.search
+  const returning = navType === 'POP' || !!(location.state as { back?: boolean } | null)?.back
+  useLayoutEffect(() => {
+    if (returning && leftAt?.url === url) window.scrollTo(0, leftAt.y)
+    // Solo al entrar en la pantalla
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const remember = () => {
+    leftAt = { url, y: window.scrollY }
+  }
+
+  // Al cambiar tipo, listado, género o búsqueda (no al entrar), la lista vuelve arriba
+  const filters = `${type}|${catalog}|${genre ?? ''}|${text}`
+  const lastFilters = useRef(filters)
   useEffect(() => {
+    if (lastFilters.current === filters) return
+    lastFilters.current = filters
     window.scrollTo(0, 0)
-  }, [type, catalog, genre, text])
+  }, [filters])
   const [input, setInput] = useState(text)
   useEffect(() => setInput(text), [text])
   useEffect(() => {
@@ -187,7 +208,7 @@ export default function ExplorePage() {
           </EmptyState>
         ) : (
           <div className="pt-3">
-            <PosterGrid items={results} showType={false} />
+            <PosterGrid items={results} showType={false} onPick={remember} />
           </div>
         )
       ) : (
@@ -203,7 +224,7 @@ export default function ExplorePage() {
             <EmptyState icon={<Compass className="size-12" />} title="No hay títulos en este listado" />
           ) : (
             <div className="pt-3">
-              <PosterGrid items={unique} showType={false} />
+              <PosterGrid items={unique} showType={false} onPick={remember} />
             </div>
           )}
           <div ref={sentinel} className="flex h-16 items-center justify-center">

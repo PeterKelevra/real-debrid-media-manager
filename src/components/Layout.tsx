@@ -16,12 +16,13 @@ export default function Layout() {
   useEffect(() => autoSyncCasts(), [])
   // Al pasar a otra pantalla se empieza arriba: si no, se hereda el scroll de la pantalla anterior.
   // Cuenta como pantalla la ruta y el capítulo (?e=); no los filtros ni la temporada, que cambian sin salir.
-  // Al volver atrás no se toca: el navegador recupera la posición que tenía esa pantalla.
+  // Al volver atrás no se toca: el navegador (o la propia pantalla) recupera la posición que tenía.
   const location = useLocation()
   const navType = useNavigationType()
   const screen = `${location.pathname}?${new URLSearchParams(location.search).get('e') ?? ''}`
   useEffect(() => {
-    if (navType !== 'POP') window.scrollTo(0, 0)
+    const back = (location.state as { back?: boolean } | null)?.back
+    if (navType !== 'POP' && !back) window.scrollTo(0, 0)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screen])
   return (

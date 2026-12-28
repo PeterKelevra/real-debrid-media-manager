@@ -60,7 +60,8 @@ export default function TitlePage() {
         { state: location.state },
       )
     } else {
-      navigate((location.state as { from?: string } | null)?.from ?? '/')
+      // back: la pantalla de origen recupera su posición
+      navigate((location.state as { from?: string } | null)?.from ?? '/', { state: { back: true } })
     }
   }
   const setSE = (s: number, e = 0, push = false) => {
