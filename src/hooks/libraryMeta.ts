@@ -22,9 +22,9 @@ export function useLibraryMeta(torrents: RdTorrent[]): LibraryItem[] {
       const cast = castHistory.find((c) => c.hash === hash)
       const mapped = libraryMap[hash]
       return {
-        // v3: los "sin identificar" guardados se descartan para que se reintenten con las reglas nuevas
-        // (títulos con un número tipo año, como "Blade Runner 2099") sin esperar a que caduquen
-        queryKey: ['catalog', 'libmeta', 'v3', hash, cast?.imdbId ?? '', mapped?.id ?? ''],
+        // v4: los "sin identificar" guardados se descartan para que se reintenten con las reglas nuevas
+        // (series nombradas sin su subtítulo, como "El Inmortal") sin esperar a que caduquen
+        queryKey: ['catalog', 'libmeta', 'v4', hash, cast?.imdbId ?? '', mapped?.id ?? ''],
         queryFn: async (): Promise<MetaPreview | null> => {
           if (mapped) {
             try {

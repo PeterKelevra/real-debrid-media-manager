@@ -274,7 +274,7 @@ const EPISODE_PATH = /s\d{1,2}[ ._-]?e\d{1,3}|\b\d{1,2}x\d{2,3}\b|\bcap[ ._-]?\d
 
 /**
  * Identifica un torrent por nombre con coincidencia exacta. Si el nombre no basta,
- * prueba con los nombres de sus archivos de vídeo; si esos traen episodios, solo acepta series.
+ * prueba con los nombres de sus archivos de vídeo; si el nombre o esos traen episodios, solo acepta series.
  */
 export async function identifyTorrentName(name: string, files: string[] = []): Promise<MetaPreview | null> {
   const CUT = String.raw`\bS\d{1,2}(?:E\d+)?\b|\b\d{3,4}p\b|\bseason\b|\btemporada\b|\bcap[ ._-]?\d{3,4}\b|[[(]`
@@ -290,7 +290,7 @@ export async function identifyTorrentName(name: string, files: string[] = []): P
     return { title: head.slice(0, years[0].index + 4).trim(), year: years[1]?.[0] }
   }
   const year = name.replace(/[._]+/g, ' ').match(/\b((?:19|20)\d{2})\b/)?.[1]
-  const hasEpisodes = files.some((f) => EPISODE_PATH.test(f))
+  const hasEpisodes = [name, ...files].some((f) => EPISODE_PATH.test(f))
   const names = [name, ...files.filter((f) => VIDEO_EXT.test(f)).map((f) => f.split('/').pop() ?? f)]
   const titles = [...new Set(names.map(titleOf).filter(Boolean))].slice(0, 3)
   // Después de los títulos normales (con el año como filtro), los que llevan el número dentro
@@ -307,6 +307,15 @@ export async function identifyTorrentName(name: string, files: string[] = []): P
       if (year && !(m.releaseInfo ?? '').startsWith(year)) continue
       if (hasEpisodes && m.type !== 'series') continue
       hits.set(`${m.type}:${m.id}`, m)
+    }
+    // Los capítulos se suelen nombrar sin el subtítulo de la serie ("El Inmortal" es
+    // "El Inmortal: Gangs of Madrid"): si ninguna se llama igual, vale la única que empieza así
+    if (!hits.size && hasEpisodes) {
+      for (const m of found) {
+        if (m.type !== 'series' || !sameTitle(m.name.split(': ')[0], title)) continue
+        if (year && !(m.releaseInfo ?? '').startsWith(year)) continue
+        hits.set(`${m.type}:${m.id}`, m)
+      }
     }
     if (hits.size === 1) {
       const hit = [...hits.values()][0]
