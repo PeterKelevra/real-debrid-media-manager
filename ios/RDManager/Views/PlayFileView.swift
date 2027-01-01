@@ -16,6 +16,8 @@ struct PlayFileView: View {
 
     @Environment(\.dismiss) private var dismiss
     @StateObject private var player = PlayerController()
+    /// Con pantalla externa el vídeo va allí y aquí solo quedan los controles
+    @ObservedObject private var external = ExternalDisplay.shared
     @State private var url: URL?
     @State private var errorText: String?
     @ObservedObject private var network = Network.shared
@@ -37,10 +39,22 @@ struct PlayFileView: View {
                 if url != nil {
                     // Sin «Rellenar pantalla», en horizontal el vídeo se queda entre los márgenes seguros para que
                     // la cámara (isla o muesca) no tape la imagen; rellenando ocupa toda la pantalla
-                    VideoSurface(controller: player)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea(.container, edges: player.fillScreen ? .all : .vertical)
-                        .allowsHitTesting(false)
+                    if external.connected {
+                        VStack(spacing: 10) {
+                            Image(systemName: "airplayvideo").font(.system(size: 44, weight: .light))
+                            Text("Reproduciendo en la pantalla externa").font(.subheadline)
+                        }
+                        .foregroundStyle(.white.opacity(0.6))
+                        // Debajo de los botones centrales
+                        .offset(y: 110)
+                        .onAppear { external.show(player) }
+                        .onDisappear { external.hide() }
+                    } else {
+                        VideoSurface(controller: player)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .ignoresSafeArea(.container, edges: player.fillScreen ? .all : .vertical)
+                            .allowsHitTesting(false)
+                    }
 
                     // Capa transparente que recibe los toques (la vista de VLC no los recibe)
                     Color.clear
@@ -53,7 +67,7 @@ struct PlayFileView: View {
                     } else if player.isBuffering {
                         ProgressView().controlSize(.large).tint(.white)
                     }
-                    if showControls {
+                    if showControls || external.connected {
                         controls
                             .frame(width: geo.size.width, height: geo.size.height)
                             .transition(.opacity)
@@ -102,6 +116,7 @@ struct PlayFileView: View {
         .onDisappear {
             hideTask?.cancel()
             player.stop()
+            external.hide()
             Orientation.portraitOnly()
             UIApplication.shared.isIdleTimerDisabled = false
         }
@@ -277,7 +292,9 @@ struct PlayFileView: View {
 @MainActor
 enum Orientation {
     private static var scene: UIWindowScene? {
-        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        // La del iPhone, no la de la pantalla externa
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.session.role == .windowApplication }
     }
 
     static func allowAll() { apply(.allButUpsideDown) }

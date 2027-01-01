@@ -33,11 +33,11 @@ enum TorrentIdentifier {
     }
 
     /// Identifica por el nombre del torrent y, si no basta, por los nombres de sus archivos de vídeo.
-    /// Si los archivos traen episodios, solo se aceptan series.
+    /// Si el nombre o los archivos traen episodios, solo se aceptan series.
     static func identify(_ name: String, files: [String] = []) async -> MetaPreview? {
         let clean = cleanName(name)
         let year = clean.range(of: #"\b(?:19|20)\d{2}\b"#, options: .regularExpression).map { String(clean[$0]) }
-        let hasEpisodes = files.contains { SeriesLibrary.parse($0) != nil }
+        let hasEpisodes = ([name] + files).contains { SeriesLibrary.parse($0) != nil }
 
         let names = [name] + files.filter({ isVideoPath($0) }).map({ ($0 as NSString).lastPathComponent })
         var titles: [String] = []
@@ -68,6 +68,14 @@ enum TorrentIdentifier {
                 if hasEpisodes && m.type != .series { continue }
                 hits["\(m.type.rawValue):\(m.id)"] = m
             }
+            // Los capítulos se suelen nombrar sin el subtítulo de la serie ("El Inmortal" es
+            // "El Inmortal: Gangs of Madrid"): si ninguna se llama igual, vale la única que empieza así
+            if hits.isEmpty && hasEpisodes {
+                for m in found where m.type == .series && sameTitle(mainTitle(m.name), title) {
+                    if let year, !(m.releaseInfo ?? "").hasPrefix(year) { continue }
+                    hits["\(m.type.rawValue):\(m.id)"] = m
+                }
+            }
             if hits.count == 1 { return hits.values.first }
         }
         return nil
@@ -80,6 +88,11 @@ enum TorrentIdentifier {
         // La letra distinta no puede ser una cifra: "Blade Runner 2049" no es "Blade Runner 2099"
         let digits = { (t: String) in t.replacingOccurrences(of: "\\D+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces) }
         return b.count >= 12 && digits(a) == digits(b) && editDistance(a, b) <= 1
+    }
+
+    /// Nombre sin el subtítulo ("Título: subtítulo").
+    private static func mainTitle(_ name: String) -> String {
+        name.components(separatedBy: ": ").first ?? name
     }
 
     /// Distancia de edición (Levenshtein) entre dos textos.

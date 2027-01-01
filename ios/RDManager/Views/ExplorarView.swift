@@ -33,7 +33,9 @@ struct ExplorarView: View {
     @State private var input = ""
     @State private var text = ""
     @State private var items: [MetaPreview] = []
-    @State private var searchResults: [MetaPreview] = []
+    /// Resultados de la búsqueda de los dos tipos: se filtran al pintar, así cambian con Películas/Series
+    @State private var found: [MetaPreview] = []
+    private var searchResults: [MetaPreview] { found.filter { $0.type == type } }
     @State private var searching = false
     @State private var loading = false
     @State private var exhausted = false
@@ -288,12 +290,12 @@ struct ExplorarView: View {
 
     private func runSearch() async {
         guard filtering else { return }
-        let (q, t) = (text, type)
+        let q = text
         searching = true
         defer { searching = false }
-        let found = (try? await Cinemeta.shared.search(q)) ?? []
+        let results = (try? await Cinemeta.shared.search(q)) ?? []
         guard !Task.isCancelled else { return }
-        searchResults = found.filter { $0.type == t }
+        found = results
     }
 }
 

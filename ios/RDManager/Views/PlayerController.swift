@@ -100,6 +100,14 @@ enum PlaybackPrefsStore {
 @MainActor
 final class PlayerController: ObservableObject {
     let vlc = VLCMediaPlayer()
+    /// Vista donde VLC pinta el vídeo. Es siempre la misma: pasa del iPhone a la pantalla externa y vuelve
+    let videoView = UIView()
+
+    init() {
+        videoView.backgroundColor = .black
+        videoView.isUserInteractionEnabled = false
+        vlc.drawable = videoView
+    }
 
     @Published private(set) var isPlaying = false
     /// Cargando: aún no ha empezado o la reproducción se ha quedado esperando datos
@@ -146,7 +154,6 @@ final class PlayerController: ObservableObject {
     private var pendingPrefs: PlaybackPrefs?
     /// Para detectar que la reproducción se ha quedado parada esperando datos
     private var lastTickTime: Double = -1
-    private weak var videoView: UIView?
     /// Último factor de escala puesto en VLC (0 = automático)
     private var appliedFactor: Float = 0
     /// Rellenar está activado pero VLC aún no conoce el tamaño del vídeo
@@ -259,7 +266,7 @@ final class PlayerController: ObservableObject {
     /// y recorta lo que sobra. 0 = encajar (automático, se adapta solo al girar el móvil).
     /// Se recalcula cada vez que cambia el tamaño de la vista (p. ej. al girar).
     func applyFill() {
-        guard let view = videoView else { return }
+        let view = videoView
         var factor: Float = 0
         let video = vlc.videoSize
         let box = view.bounds.size
@@ -279,12 +286,6 @@ final class PlayerController: ObservableObject {
             appliedFactor = factor
         }
         fillPending = fillScreen && factor == 0 && (video.width == 0 || video.height == 0)
-    }
-
-    /// La vista donde VLC pinta el vídeo.
-    func attach(to view: UIView) {
-        videoView = view
-        vlc.drawable = view
     }
 
     /// Carga un subtítulo externo (SRT descargado) y lo deja activo.
@@ -460,17 +461,17 @@ struct VideoSurface: UIViewRepresentable {
     let controller: PlayerController
 
     final class Container: UIView {
-        let video = UIView()
-        var onLayout: (() -> Void)?
+        private let video: UIView
+        private weak var controller: PlayerController?
 
-        override init(frame: CGRect) {
-            super.init(frame: frame)
+        init(controller: PlayerController) {
+            video = controller.videoView
+            self.controller = controller
+            super.init(frame: .zero)
             backgroundColor = .black
             clipsToBounds = true
             // La vista de vídeo no recibe toques: los gestos los gestiona SwiftUI
             isUserInteractionEnabled = false
-            video.backgroundColor = .black
-            video.isUserInteractionEnabled = false
             addSubview(video)
         }
 
@@ -478,20 +479,20 @@ struct VideoSurface: UIViewRepresentable {
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            // El vídeo puede haberse ido ya a la otra pantalla
+            guard video.superview === self else { return }
             video.frame = bounds
-            onLayout?()
+            controller?.applyFill()
         }
     }
 
     func makeUIView(context: Context) -> Container {
-        let view = Container()
+        let view = Container(controller: controller)
         // VLC da a su vista el tamaño del vídeo: que no imponga su tamaño al layout
         for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
             view.setContentHuggingPriority(.defaultLow, for: axis)
             view.setContentCompressionResistancePriority(.defaultLow, for: axis)
         }
-        view.onLayout = { [weak controller] in controller?.applyFill() }
-        controller.attach(to: view.video)
         return view
     }
 
