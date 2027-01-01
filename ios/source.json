@@ -18,6 +18,15 @@
       "category": "entertainment",
       "versions": [
         {
+          "version": "1.9",
+          "buildVersion": "150",
+          "date": "2027-01-01",
+          "localizedDescription": "Con AirPlay (duplicar pantalla), el vídeo se ve solo en la tele y el iPhone queda con los controles; la búsqueda de Explorar cambia al pasar de Películas a Series; se reconocen las series nombradas sin su subtítulo, como El Inmortal.",
+          "downloadURL": "https://github.com/PeterKelevra/real-debrid-media-manager/releases/download/v1.9/RDManager-1.9.ipa",
+          "size": 20306168,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.8",
           "buildVersion": "147",
           "date": "2026-12-28",
